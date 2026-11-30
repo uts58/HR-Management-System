@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { EmployeeRefName } from "@/components/common/status-badges";
 import { LocalTime } from "@/components/local-time";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -41,9 +41,12 @@ export default async function PendingLeavePage() {
           { label: "Pending leave requests" },
         ]}
         actions={
-          <Button variant="outline" render={<Link href="/leave/all" />}>
+          <Link
+            href="/leave/all"
+            className={buttonVariants({ variant: "outline" })}
+          >
             View all leave
-          </Button>
+          </Link>
         }
       />
       {requests.length === 0 ? (

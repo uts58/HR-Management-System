@@ -20,7 +20,7 @@ import {
   SelectField,
   TextField,
 } from "@/components/forms/form-field";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   createEmployeeSchema,
   updateEmployeeActionSchema,
@@ -49,9 +49,12 @@ export function EmployeeForm({
         </p>
         <CredentialsPanel credentials={created.credentials} />
         <div className="flex flex-wrap gap-2">
-          <Button render={<Link href={`/employees/${created.employee.id}`} />}>
+          <Link
+            href={`/employees/${created.employee.id}`}
+            className={buttonVariants()}
+          >
             View employee
-          </Button>
+          </Link>
           <Button
             variant="outline"
             onClick={() => {
@@ -231,13 +234,12 @@ export function EmployeeForm({
         <SubmitButton>
           {mode === "create" ? "Add employee" : "Save changes"}
         </SubmitButton>
-        <Button
-          variant="outline"
-          size="lg"
-          render={<Link href={v ? `/employees/${v.id}` : "/employees"} />}
+        <Link
+          href={v ? `/employees/${v.id}` : "/employees"}
+          className={buttonVariants({ variant: "outline", size: "lg" })}
         >
           Cancel
-        </Button>
+        </Link>
       </div>
     </>
   );

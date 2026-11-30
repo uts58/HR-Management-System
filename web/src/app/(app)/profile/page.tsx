@@ -6,7 +6,7 @@ import { requireSession } from "@/auth";
 import { NotFoundState } from "@/components/common/not-found-state";
 import { PageHeader } from "@/components/common/page-header";
 import { EmployeeDetails } from "@/components/employees/employee-details";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { toActor } from "@/server/action";
 import { employeeService } from "@/server/employee/service";
@@ -42,10 +42,13 @@ export default async function ProfilePage() {
           { label: "My profile" },
         ]}
         actions={
-          <Button variant="outline" render={<Link href="/change-password" />}>
+          <Link
+            href="/change-password"
+            className={buttonVariants({ variant: "outline" })}
+          >
             <KeyRoundIcon aria-hidden="true" />
             Change password
-          </Button>
+          </Link>
         }
       />
       <Card>

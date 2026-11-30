@@ -17,7 +17,7 @@ import {
   TextareaField,
   TextField,
 } from "@/components/forms/form-field";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { applyForLeaveSchema } from "@/lib/validation";
 import {
   applyForLeave,
@@ -66,13 +66,12 @@ export function ApplyLeaveForm() {
       />
       <div className="flex flex-wrap gap-2">
         <SubmitButton pendingLabel="Submitting…">Submit request</SubmitButton>
-        <Button
-          variant="outline"
-          size="lg"
-          render={<Link href="/leave/history" />}
+        <Link
+          href="/leave/history"
+          className={buttonVariants({ variant: "outline", size: "lg" })}
         >
           View my leave history
-        </Button>
+        </Link>
       </div>
     </ActionForm>
   );

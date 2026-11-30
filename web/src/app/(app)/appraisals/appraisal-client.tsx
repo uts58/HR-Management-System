@@ -13,7 +13,7 @@ import {
 import { ConfirmActionDialog } from "@/components/common/confirm-action-dialog";
 import { ActionForm, SubmitButton } from "@/components/forms/action-form";
 import { SelectField, TextField } from "@/components/forms/form-field";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { createAppraisalSchema } from "@/lib/validation";
 import { createAppraisal, deleteAppraisal } from "@/server/actions/performance";
 
@@ -71,13 +71,12 @@ export function AppraisalForm({
       </div>
       <div className="flex flex-wrap gap-2">
         <SubmitButton>Save appraisal</SubmitButton>
-        <Button
-          variant="outline"
-          size="lg"
-          render={<Link href="/appraisals" />}
+        <Link
+          href="/appraisals"
+          className={buttonVariants({ variant: "outline", size: "lg" })}
         >
           Back to appraisals
-        </Button>
+        </Link>
       </div>
     </ActionForm>
   );

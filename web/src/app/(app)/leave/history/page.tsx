@@ -13,7 +13,7 @@ import {
   StatusPill,
 } from "@/components/common/status-badges";
 import { LocalTime } from "@/components/local-time";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -47,10 +47,10 @@ export default async function LeaveHistoryPage() {
           { label: "Leave history" },
         ]}
         actions={
-          <Button render={<Link href="/leave/apply" />}>
+          <Link href="/leave/apply" className={buttonVariants()}>
             <CalendarPlusIcon aria-hidden="true" />
             Apply for leave
-          </Button>
+          </Link>
         }
       />
       {requests.length === 0 ? (

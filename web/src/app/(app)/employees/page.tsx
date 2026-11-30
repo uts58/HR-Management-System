@@ -15,7 +15,7 @@ import {
 import { LocalTime } from "@/components/local-time";
 import { listEmployeesFilterSchema } from "@/lib/validation";
 import { employeeService } from "@/server/employee/service";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -56,10 +56,10 @@ export default async function EmployeesPage({
           { label: "Employees" },
         ]}
         actions={
-          <Button render={<Link href="/employees/new" />}>
+          <Link href="/employees/new" className={buttonVariants()}>
             <UserPlusIcon aria-hidden="true" />
             Add employee
-          </Button>
+          </Link>
         }
       />
 
@@ -166,14 +166,16 @@ export default async function EmployeesPage({
                   <TableCell className="pr-4">
                     <div className="flex justify-end gap-1.5">
                       {e.status === "ACTIVE" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          render={<Link href={`/employees/${e.id}/edit`} />}
+                        <Link
+                          href={`/employees/${e.id}/edit`}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                           aria-label={`Edit ${e.fullName}`}
                         >
                           Edit
-                        </Button>
+                        </Link>
                       )}
                       {e.status === "ACTIVE" &&
                         e.id !== session.user.employeeId && (

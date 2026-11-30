@@ -7,7 +7,7 @@ import { CalendarDateRange } from "@/components/calendar-date";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { EmployeeRefName } from "@/components/common/status-badges";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -40,10 +40,10 @@ export default async function AppraisalsPage() {
           { label: "Appraisals" },
         ]}
         actions={
-          <Button render={<Link href="/appraisals/new" />}>
+          <Link href="/appraisals/new" className={buttonVariants()}>
             <ClipboardListIcon aria-hidden="true" />
             Add appraisal
-          </Button>
+          </Link>
         }
       />
       {appraisals.length === 0 ? (
@@ -51,9 +51,9 @@ export default async function AppraisalsPage() {
           icon={StarIcon}
           title="No appraisals recorded yet"
           action={
-            <Button render={<Link href="/appraisals/new" />}>
+            <Link href="/appraisals/new" className={buttonVariants()}>
               Add appraisal
-            </Button>
+            </Link>
           }
         />
       ) : (

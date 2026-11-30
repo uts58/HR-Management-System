@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { EmploymentStatusBadge } from "@/components/common/status-badges";
 import { EmployeeDetails } from "@/components/employees/employee-details";
 import { LocalTime } from "@/components/local-time";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { employeeService } from "@/server/employee/service";
 import { idOrNotFound, orNotFound } from "@/server/page";
@@ -49,10 +49,13 @@ export default async function EmployeeDetailPage({
         ]}
         actions={
           active ? (
-            <Button render={<Link href={`/employees/${employee.id}/edit`} />}>
+            <Link
+              href={`/employees/${employee.id}/edit`}
+              className={buttonVariants()}
+            >
               <PencilIcon aria-hidden="true" />
               Edit
-            </Button>
+            </Link>
           ) : undefined
         }
       />

@@ -4,7 +4,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 export default function AppError({
   error,
@@ -48,9 +48,12 @@ export default function AppError({
       </p>
       <div className="flex gap-2">
         <Button onClick={() => retry()}>Try again</Button>
-        <Button variant="outline" render={<Link href="/dashboard" />}>
+        <Link
+          href="/dashboard"
+          className={buttonVariants({ variant: "outline" })}
+        >
           Go to dashboard
-        </Button>
+        </Link>
       </div>
     </div>
   );
