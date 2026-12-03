@@ -115,7 +115,7 @@ export const decideLeave = defineTool({
   2. scope check (`read_write` needed for write tools), else `FORBIDDEN` "This token is read-only.";
   3. `schema.parseAsync(arguments)`;
   4. `handler(actor, input, { tokenId, grant })`, which calls exactly one service function;
-  5. output shaping: employee results pass through `toMcpEmployee(detail, grant)` (section 6); lists are wrapped as `{ items }` because MCP structured content must be an object;
+  5. output shaping: employee results pass through `toMcpEmployee(detail, grant)` and leave results through `toMcpLeaveRequest(request, grant)` (section 7); lists are wrapped as `{ items }` because MCP structured content must be an object;
   6. audit (section 8);
   7. return `structuredContent` plus a JSON text block of the same data.
 - **Error mapping:** the same `toActionResult` mapping as ADR-0006 (Zod → `VALIDATION` with `fieldErrors`, `ServiceError`, `AuthError`, Prisma codes, everything else → `INTERNAL` with the generic message, details logged with a request id). Errors are returned as a tool result with `isError: true` and an `McpToolError` body, not as JSON-RPC errors, so the model can read and react to them. Only protocol faults (bad JSON-RPC, unknown method) are JSON-RPC errors.
@@ -130,16 +130,16 @@ Zod schemas live in `web/src/lib/validation/mcp.ts` (Backend, ADR-0005) with `sa
 | Tool | Roles | Scope | Service call | Output |
 |---|---|---|---|---|
 | `get_my_profile` | any | read | `employeeService.getMyProfile` | `McpEmployee` |
-| `list_my_leave` | any | read | `leaveService.listMyLeaveRequests` (does **not** mark decisions seen) | `{ items: LeaveRequest[] }` |
+| `list_my_leave` | any | read | `leaveService.listMyLeaveRequests` (does **not** mark decisions seen) | `{ items: McpLeaveRequest[] }` |
 | `list_notices` | any | read | `noticeService.listRecentNotices(actor, limit)`, limit 1–50, default 5 | `{ items: Notice[] }` |
 | `list_departments` | HR_ADMIN | read | `orgService.listDepartments` | `{ items: Department[] }` |
 | `list_positions` | HR_ADMIN | read | `orgService.listPositions` | `{ items: Position[] }` |
 | `list_employees` | HR_ADMIN | read | `employeeService.listEmployees(actor, { status })` | `{ items: EmployeeListItem[] }` |
 | `get_employee` | HR_ADMIN | read | `employeeService.getEmployee` | `McpEmployee` |
-| `list_pending_leave` | HR_ADMIN | read | `leaveService.listPendingLeaveRequests` | `{ items: LeaveRequest[] }` |
-| `list_all_leave` | HR_ADMIN | read | `leaveService.listAllLeaveRequests` | `{ items: LeaveRequest[] }` |
-| `request_leave` | any | read_write | `leaveService.applyForLeave` | `LeaveRequest` |
-| `decide_leave` | HR_ADMIN | read_write | `leaveService.decideLeaveRequest` (self-decision rule 7a applies unchanged) | `LeaveRequest` |
+| `list_pending_leave` | HR_ADMIN | read | `leaveService.listPendingLeaveRequests` | `{ items: McpLeaveRequest[] }` |
+| `list_all_leave` | HR_ADMIN | read | `leaveService.listAllLeaveRequests` | `{ items: McpLeaveRequest[] }` |
+| `request_leave` | any | read_write | `leaveService.applyForLeave` | `McpLeaveRequest` |
+| `decide_leave` | HR_ADMIN | read_write | `leaveService.decideLeaveRequest` (self-decision rule 7a applies unchanged) | `McpLeaveRequest` |
 
 **What `read_write` adds, per role:** for EMPLOYEE, `request_leave` only. For HR_ADMIN, `request_leave` and `decide_leave`. Nothing else in v1.
 
@@ -151,9 +151,11 @@ Departments and positions are HR-only because `orgService` enforces HR_ADMIN tod
 
 - `MCP_PII_FIELDS` = `dateOfBirth`, `contactNo`, `gender`, `maritalStatus`. Without the `pii` scope, every employee read (`get_my_profile` included) returns `pii: null`; with it, `pii` holds those four fields. The nested shape lets the model tell "withheld" from "empty".
 - `email` is null when it is a placeholder (`@users.invalid`), and `emailIsPlaceholder` is dropped (contracts.md Employee rule 6d).
-- `pii` applies to every employee record the token's user can already read, and adds no access. For an EMPLOYEE that is only their own record (`get_my_profile`); for an HR_ADMIN it is any employee (`get_employee`).
+- **Leave `reason` is personal data** (owner decision, 2026-12-02): a sick-leave reason can reveal health information. `MCP_LEAVE_PII_FIELDS` = `reason`. Every tool that returns a leave request (`list_my_leave`, `list_pending_leave`, `list_all_leave`, `request_leave`, `decide_leave`) returns `McpLeaveRequest`, which has no top-level `reason`; it sits under `pii: { reason } | null`, null without the `pii` scope. `request_leave` still accepts a `reason` as input; only the output is stripped.
+- `pii` applies to every employee and leave record the token's user can already read, and adds no access. For an EMPLOYEE that is only their own record (`get_my_profile`) and their own leave requests; for an HR_ADMIN it is any employee (`get_employee`) and any leave request.
+- **Own records get no exception.** An EMPLOYEE reading their own profile or their own leave without the `pii` scope gets `pii: null`, the same as an HR_ADMIN reading someone else's. The scope controls what leaves for the assistant vendor, not who may see the data, so ownership does not change it.
 - `EmployeeListItem` and `EmployeeRef` contain none of the PII fields and are returned as-is.
-- Redaction happens in one function, `toMcpEmployee`, in the output step of `defineTool`, so a new tool cannot forget it. QA asserts the absence of the four keys for non-`pii` tokens.
+- Redaction happens in two functions, `toMcpEmployee` and `toMcpLeaveRequest`, in the output step of `defineTool`, so a new tool cannot forget it. QA asserts the absence of the four employee keys and of `reason` for non-`pii` tokens.
 - The token UI states that tool output is sent to the user's assistant vendor, and requires a confirmation checkbox to add `pii`.
 
 ### 8. Audit
@@ -191,7 +193,7 @@ Text in our data is written by other people and can contain instructions aimed a
 |---|---|---|
 | **Token leak** (pasted in a repo, client config synced, logs) | Hashed at rest; shown once; `hrm_pat_` prefix for secret scanning; mandatory expiry (default 90 days); per-token revocation by the owner or any HR admin; in-app switch-off for everyone at once; revoked on termination and on HR password reset; never in URLs or logs; `lastUsedAt` and the audit log show use; rate limits; read-only and no-PII defaults. | A leaked `read_write` + `pii` HR token exposes all employees and can decide leave until revoked or expired. No IP binding in v1. |
 | **Injection-driven writes** | Section 10. Writes are scoped, single-record and server-validated; self-decision rule unchanged; rate-limited; audited. | A user who grants `read_write` and lets the assistant act unattended can be tricked into an approve or reject of a pending request they could have decided themselves. Same reach as a mis-click in the UI, recorded in the audit log. |
-| **Data egress to the assistant vendor** | Off by default; PII withheld unless the `pii` scope is granted with acknowledgement; no bulk export tool; only listed fields leave. Enabling MCP is the operator's decision, and they need a data-processing agreement with the vendors their users pick. | Names, emails, departments, leave reasons (which can reveal health information) and notices are sent to the vendor for any enabled user. |
+| **Data egress to the assistant vendor** | Off by default; PII withheld unless the `pii` scope is granted with acknowledgement; no bulk export tool; only listed fields leave. Enabling MCP is the operator's decision, and they need a data-processing agreement with the vendors their users pick. | Names, emails, departments, leave dates and types, and notices are sent to the vendor for any enabled user; leave reasons only with `pii`. |
 | **Privilege escalation via MCP** | Same services, same checks; policy table from the contract; registration and call-time role checks; QA matrix. | None beyond the UI's. |
 | **Brute force of tokens** | 256-bit secret; per-IP failure limit. | Negligible. |
 | **Cross-site requests** | Bearer only, no cookies, Origin check. | Negligible. |
@@ -230,5 +232,4 @@ v1 documents only clients that speak **Streamable HTTP natively and let the user
 ## Open questions
 
 1. **Audit log (#29):** add a tool-call entry kind without before/after values, and a way for domain entries (e.g. a leave decision) to record that they came via MCP and which token. Data and Backend agree the shape before step 3.
-2. **Leave `reason` as sensitive data:** sick-leave reasons can reveal health information. Should `reason` also be withheld without `pii`? v1 returns it, as the brief lists only the four employee fields.
-3. **Security review** of any stdio bridge before it is named for Claude Desktop (section 13).
+2. **Security review** of any stdio bridge before it is named for Claude Desktop (section 13).

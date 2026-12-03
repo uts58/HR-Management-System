@@ -37,7 +37,10 @@ export type McpTokenScope = (typeof MCP_TOKEN_SCOPES)[number];
 /** Parsed scopes of a resolved token. */
 export interface McpTokenGrant {
   access: McpAccessScope;
-  /** Employee reads include the fields in MCP_PII_FIELDS. */
+  /**
+   * Employee reads include the fields in MCP_PII_FIELDS, and leave results
+   * include MCP_LEAVE_PII_FIELDS.
+   */
   pii: boolean;
 }
 
@@ -320,6 +323,25 @@ export type McpEmployee = Omit<
   pii: McpEmployeePii | null;
 };
 
+/**
+ * Withheld from every leave result (reads and writes, own requests included)
+ * unless the token has the `pii` scope. A reason can reveal health information.
+ */
+export const MCP_LEAVE_PII_FIELDS = [
+  "reason",
+] as const satisfies readonly (keyof LeaveRequest)[];
+export type McpLeavePiiField = (typeof MCP_LEAVE_PII_FIELDS)[number];
+
+export type McpLeavePii = Pick<LeaveRequest, McpLeavePiiField>;
+
+/**
+ * Leave request as returned over MCP. `reason` sits under `pii`, which is null
+ * when the token lacks the `pii` scope (same rule as McpEmployee).
+ */
+export type McpLeaveRequest = Omit<LeaveRequest, McpLeavePiiField> & {
+  pii: McpLeavePii | null;
+};
+
 // --- Inputs -----------------------------------------------------------------
 
 export type McpNoInput = Record<string, never>;
@@ -350,16 +372,16 @@ export interface McpList<T> {
 
 export interface McpToolOutputs {
   get_my_profile: McpEmployee;
-  list_my_leave: McpList<LeaveRequest>;
+  list_my_leave: McpList<McpLeaveRequest>;
   list_notices: McpList<Notice>;
   list_departments: McpList<Department>;
   list_positions: McpList<Position>;
   list_employees: McpList<EmployeeListItem>;
   get_employee: McpEmployee;
-  list_pending_leave: McpList<LeaveRequest>;
-  list_all_leave: McpList<LeaveRequest>;
-  request_leave: LeaveRequest;
-  decide_leave: LeaveRequest;
+  list_pending_leave: McpList<McpLeaveRequest>;
+  list_all_leave: McpList<McpLeaveRequest>;
+  request_leave: McpLeaveRequest;
+  decide_leave: McpLeaveRequest;
 }
 
 /**
