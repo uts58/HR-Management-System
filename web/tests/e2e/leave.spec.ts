@@ -90,8 +90,17 @@ test.describe("Leave: journeys", { tag: BACKEND_TAG }, () => {
     await expect(lena.dashboard.leaveNotification()).toHaveText(
       /Your leave request has been reviewed \(1\)/,
     );
+    // The history page marks decisions seen via a server action on mount;
+    // wait for it so the "New" check runs after it has completed.
+    const markedSeen = lena.page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" &&
+        res.request().headers()["next-action"] !== undefined &&
+        new URL(res.url()).pathname === "/leave/history",
+    );
     await lena.dashboard.leaveNotification().click();
     await expect(lena.page).toHaveURL("/leave/history");
+    await (await markedSeen).finished();
     await lena.leave.expectStatus(reason, "Approved");
     await expect(lena.leave.row(reason)).toContainText("New");
     await expect
