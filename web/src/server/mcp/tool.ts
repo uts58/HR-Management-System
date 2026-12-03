@@ -23,7 +23,7 @@ import {
 import type { Notice } from "@/contracts/notice";
 import type { Department, Position } from "@/contracts/org";
 import { toIsoInstant } from "@/lib/dates";
-import { toActor } from "../action";
+import { toTokenActor } from "../action";
 import {
   INTERNAL_ERROR_MESSAGE,
   defaultErrorLogger,
@@ -41,13 +41,15 @@ export interface McpToolContext {
 }
 
 /** Actor (source MCP) and context for a bearer-authenticated request. */
-export function fromTokenSession({ session, tokenId, grant }: TokenSession): {
+export function fromTokenSession(tokenSession: TokenSession): {
   actor: Actor;
   context: McpToolContext;
 } {
+  // toTokenActor sets source MCP and the token id, so domain audit entries
+  // written by write tools record which token made the change.
   return {
-    actor: { ...toActor(session), source: "MCP" },
-    context: { tokenId, grant },
+    actor: toTokenActor(tokenSession),
+    context: { tokenId: tokenSession.tokenId, grant: tokenSession.grant },
   };
 }
 

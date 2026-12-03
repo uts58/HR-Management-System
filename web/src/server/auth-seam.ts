@@ -14,6 +14,8 @@ export type BearerGate = Pick<
 export {
   accessTokens,
   authenticateBearer,
+  isAuthError,
+  mcpLimiters,
   requireBearer,
   requireRole,
   requireSession,
