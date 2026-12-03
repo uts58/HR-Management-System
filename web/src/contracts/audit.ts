@@ -10,6 +10,8 @@ export const AUDIT_ACTIONS = [
   "UPDATE",
   "TERMINATE",
   "DECIDE",
+  "REVOKE",
+  "TOOL_CALL",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -18,12 +20,17 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = {
   UPDATE: "Update",
   TERMINATE: "Terminate",
   DECIDE: "Leave decision",
+  REVOKE: "Revoke",
+  TOOL_CALL: "MCP tool call",
 };
 
 export const AUDIT_TARGET_TYPES = [
   "EMPLOYEE",
   "ACCOUNT",
   "LEAVE_REQUEST",
+  "ACCESS_TOKEN",
+  "ORG_SETTINGS",
+  "MCP_TOOL",
 ] as const;
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
@@ -33,6 +40,9 @@ export const AUDIT_TARGET_TYPE_LABELS: Readonly<
   EMPLOYEE: "Employee",
   ACCOUNT: "Account",
   LEAVE_REQUEST: "Leave request",
+  ACCESS_TOKEN: "Access token",
+  ORG_SETTINGS: "Organisation settings",
+  MCP_TOOL: "MCP tool",
 };
 
 /** The channel a change came through (ADR-0010). */

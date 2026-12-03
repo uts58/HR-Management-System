@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { diffSnapshots, recordAudit } from "./record";
+import { diffSnapshots, recordAudit, recordMcpToolCall } from "./record";
 
 function fakeTx() {
   const create = vi.fn(async () => ({ id: 1 }));
@@ -59,6 +59,7 @@ describe("recordAudit", () => {
         changes: {
           employmentStatus: { before: "ACTIVE", after: "TERMINATED" },
         },
+        tokenId: null,
       },
       select: { id: true },
     });
@@ -109,5 +110,57 @@ describe("recordAudit", () => {
     });
     expect(written).toBe(false);
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP entries (ADR-0010)", () => {
+  it("records the token id of an MCP actor", async () => {
+    const { tx, create } = fakeTx();
+    await recordAudit(tx, {
+      actor: { userId: "u", source: "MCP", tokenId: "abcdefgh" },
+      action: "DECIDE",
+      target: { type: "LEAVE_REQUEST", id: 3 },
+      before: { status: "PENDING" },
+      after: { status: "APPROVED" },
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ source: "MCP", tokenId: "abcdefgh" }),
+      }),
+    );
+  });
+
+  it("writes a TOOL_CALL entry with ids and outcome only", async () => {
+    const { tx, create } = fakeTx();
+    await recordMcpToolCall(tx, {
+      actorUserId: "u",
+      tokenId: "abcdefgh",
+      tool: "list_employees",
+      outcome: "OK",
+      targetType: "Employee",
+      targetIds: Array.from({ length: 600 }, (_, i) => i + 1),
+      targetIdsTruncated: false,
+      at: "2026-12-02T10:00:00.000Z" as never,
+    });
+    const data = (
+      create.mock.calls[0] as unknown as [
+        { data: Record<string, unknown> & { details: { targetIds: [] } } },
+      ]
+    )[0].data;
+    expect(data).toMatchObject({
+      actorUserId: "u",
+      action: "TOOL_CALL",
+      source: "MCP",
+      tokenId: "abcdefgh",
+      targetType: "MCP_TOOL",
+      targetId: "list_employees",
+      changes: {},
+      details: {
+        outcome: "OK",
+        targetType: "Employee",
+        targetIdsTruncated: true,
+      },
+    });
+    expect(data.details.targetIds).toHaveLength(500);
   });
 });

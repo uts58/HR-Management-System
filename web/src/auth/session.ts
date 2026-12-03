@@ -8,15 +8,14 @@ import { getAuth } from "./config";
 import { prisma } from "./db";
 import { AuthError } from "./errors";
 import { CHANGE_PASSWORD_PATH, FORBIDDEN_PATH, LOGIN_PATH } from "./paths";
+import { isLockedOut, sessionUserSelect, toSessionUser } from "./session-user";
+
+export { toRole } from "./session-user";
 
 export interface LoadedSession {
   session: Session;
   sessionId: string;
   sessionToken: string;
-}
-
-export function toRole(value: string | null | undefined): Role {
-  return value === Role.HR_ADMIN ? Role.HR_ADMIN : Role.EMPLOYEE;
 }
 
 function logError(msg: string, err: unknown): void {
@@ -40,57 +39,20 @@ export async function loadSessionFromHeaders(
 
   const user = await prisma.user.findUnique({
     where: { id: result.user.id },
-    select: {
-      id: true,
-      username: true,
-      name: true,
-      role: true,
-      mustChangePassword: true,
-      employeeId: true,
-      disabledAt: true,
-      employee: {
-        select: {
-          firstName: true,
-          middleName: true,
-          lastName: true,
-          employmentStatus: true,
-        },
-      },
-    },
+    select: sessionUserSelect,
   });
   if (!user) return null;
 
-  if (
-    user.disabledAt !== null ||
-    user.employee?.employmentStatus === "TERMINATED"
-  ) {
+  if (isLockedOut(user)) {
     await prisma.session.deleteMany({ where: { userId: user.id } });
     return null;
   }
-
-  const fullName = user.employee
-    ? [
-        user.employee.firstName,
-        user.employee.middleName,
-        user.employee.lastName,
-      ]
-        .map((p) => p?.trim())
-        .filter(Boolean)
-        .join(" ")
-    : "";
 
   return {
     sessionId: result.session.id,
     sessionToken: result.session.token,
     session: {
-      user: {
-        userId: user.id,
-        employeeId: user.employeeId,
-        username: user.username,
-        displayName: fullName || user.name || user.username,
-        role: toRole(user.role),
-        mustChangePassword: user.mustChangePassword,
-      },
+      user: toSessionUser(user),
       expires: new Date(result.session.expiresAt).toISOString(),
     },
   };
