@@ -396,6 +396,8 @@ export function createEmployeeService(
       return db.$transaction(async (tx) => {
         await lockHrAdminSet(tx);
 
+        // Row lock so the audit entry's "before" is the row this termination replaces.
+        await tx.$executeRaw`SELECT 1 FROM employees WHERE id = ${id} FOR UPDATE`;
         const target = await tx.employee.findFirst({
           where: { id },
           select: {
