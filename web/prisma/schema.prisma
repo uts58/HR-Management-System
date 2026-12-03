@@ -78,6 +78,8 @@ enum AuditAction {
   UPDATE
   TERMINATE
   DECIDE
+  REVOKE
+  TOOL_CALL
 
   @@map("audit_action")
 }
@@ -93,6 +95,9 @@ enum AuditTargetType {
   EMPLOYEE
   ACCOUNT
   LEAVE_REQUEST
+  ACCESS_TOKEN
+  ORG_SETTINGS
+  MCP_TOOL
 
   @@map("audit_target_type")
 }
@@ -236,6 +241,8 @@ model User {
   accounts       Account[]
   leaveDecisions LeaveRequest[] @relation("LeaveDecider")
   auditEntries   AuditLog[]     @relation("AuditActor")
+  accessTokens   AccessToken[]
+  orgSettings    OrgSettings[]
 
   @@index([role])
   @@map("users")
@@ -304,11 +311,56 @@ model AuditLog {
   targetId    String          @map("target_id")
   // { "<field>": { "before": <value>, "after": <value> } } for changed fields only.
   changes     Json
+  // Set on entries made through MCP with a personal access token (ADR-0010).
+  tokenId     String?         @map("token_id")
+  token       AccessToken?    @relation(fields: [tokenId], references: [id], onDelete: Restrict)
+  // TOOL_CALL entries only: { outcome, targetType, targetIds, targetIdsTruncated }.
+  details     Json?
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@index([targetType, targetId])
   @@index([actorUserId])
+  @@index([tokenId])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// MCP (ADR-0010). SECURITY reviews/owns access_tokens; only web/src/auth writes it.
+// ---------------------------------------------------------------------------
+
+// Personal access token. Only SHA-256 of the full token is stored. Rows are
+// never deleted (audit entries reference them); revocation sets revokedAt.
+model AccessToken {
+  // The public 8-character id from `hrm_pat_<id>_<secret>`.
+  id         String    @id
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name       String
+  // Hex SHA-256 of the full token string.
+  tokenHash  String    @unique @map("token_hash")
+  // Exactly one of read/read_write, optionally followed by pii (CHECK in the migration).
+  scopes     String[]
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  auditEntries AuditLog[]
+
+  @@index([userId, revokedAt])
+  @@map("access_tokens")
+}
+
+// Single row (id = 1, enforced by a CHECK), seeded by the migration. Code
+// treats a missing row as the defaults, because test resets truncate it.
+model OrgSettings {
+  id          Int      @id @default(1)
+  mcpEnabled  Boolean  @default(false) @map("mcp_enabled")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById String?  @map("updated_by")
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@map("org_settings")
 }

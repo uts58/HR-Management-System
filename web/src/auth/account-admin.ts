@@ -16,6 +16,7 @@ import {
   recordAudit,
   type AuditSnapshot,
 } from "@/server/audit/record";
+import { accessTokens } from "./access-tokens";
 import type { TxClient } from "./db";
 import { AuthServiceError } from "./errors";
 import {
@@ -197,6 +198,8 @@ async function issueTemporaryPassword<Tx>(
     data: { mustChangePassword: true },
   });
   await tx.session.deleteMany({ where: { userId } });
+  // A reset is often a compromise response: cut off MCP access too (ADR-0010).
+  await accessTokens.revokeAllAccessTokens(tx, userId, actor);
   await recordAudit(tx, {
     actor,
     action: "UPDATE",
@@ -234,6 +237,7 @@ async function disableLogin<Tx>(
     });
   }
   await tx.session.deleteMany({ where: { userId } });
+  await accessTokens.revokeAllAccessTokens(tx, userId, actor);
 }
 
 export const DISPLAY_NAME_MAX_LENGTH = 200;

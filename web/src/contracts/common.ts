@@ -49,6 +49,11 @@ export interface Actor {
   role: Role;
   /** Channel the request came through, recorded on audit entries. Defaults to WEB. */
   source?: AuditSource;
+  /**
+   * Personal access token the request was made with (source MCP only,
+   * ADR-0010). Recorded on audit entries.
+   */
+  tokenId?: string;
 }
 
 export interface Option<TId extends string | number = number> {

@@ -83,6 +83,7 @@ services:
       # in web/Dockerfile).
       TZ: UTC
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      MCP_ENABLED: ${MCP_ENABLED:-false}
     depends_on:
       web-migrate:
         condition: service_completed_successfully

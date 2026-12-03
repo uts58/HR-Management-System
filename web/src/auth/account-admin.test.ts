@@ -62,6 +62,7 @@ describe("accountAdmin.updateDisplayName", () => {
         targetType: "ACCOUNT",
         targetId: "user-1",
         changes: { name: { before: "Jane Doe", after: "Jane Smith" } },
+        tokenId: null,
       },
       select: { id: true },
     });
