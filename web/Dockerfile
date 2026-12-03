@@ -10,9 +10,11 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 
 FROM base AS deps
 COPY package.json package-lock.json .npmrc ./
-COPY prisma7.config.ts ./
-COPY prisma ./prisma
-RUN --mount=type=cache,target=/root/.npm npm ci
+# Only the manifests are copied so source edits never invalidate this layer.
+# The root postinstall (prisma generate) needs the schema, and the builder
+# stage runs it anyway, so it is dropped here; dependency install scripts
+# (prisma engines, esbuild) still run.
+RUN --mount=type=cache,target=/root/.npm     npm pkg delete scripts.postinstall && npm ci
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules

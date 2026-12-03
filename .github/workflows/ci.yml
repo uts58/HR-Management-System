@@ -53,6 +53,13 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Cache Next.js build cache
+        uses: actions/cache@v6
+        with:
+          path: web/.next/cache
+          key: nextjs-build-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-${{ hashFiles('web/src/**', 'web/public/**', 'web/prisma/schema.prisma', 'web/next.config.ts', 'web/tsconfig.json') }}
+          restore-keys: |
+            nextjs-build-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-
       - name: next build
         run: npm run build
         env:
@@ -96,6 +103,14 @@ jobs:
     name: web / e2e (Playwright)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Official Playwright image: browsers and their OS deps are preinstalled.
+    # The tag must equal the @playwright/test version in web/package-lock.json
+    # (and PLAYWRIGHT_IMAGE_VERSION below); "Check Playwright image version"
+    # fails the job if they drift. --user 1001 is the runner's workspace owner
+    # (Playwright's CI docs); --ipc=host is their recommendation for Chromium.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --user 1001 --ipc=host
     defaults:
       run:
         working-directory: web
@@ -106,15 +121,15 @@ jobs:
           POSTGRES_USER: hruser
           POSTGRES_PASSWORD: ci_password
           POSTGRES_DB: hr_web_test
-        ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U hruser -d hr_web_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://hruser:ci_password@localhost:5432/hr_web_test
+      DATABASE_URL: postgresql://hruser:ci_password@postgres:5432/hr_web_test
       BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
       BETTER_AUTH_URL: http://127.0.0.1:3000
       E2E_BACKEND: "1"
+      PLAYWRIGHT_IMAGE_VERSION: 1.65.1
     steps:
       - uses: actions/checkout@v7
       - name: Detect e2e tests
@@ -141,37 +156,25 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - if: steps.detect.outputs.has_tests == 'true'
         run: npm ci
-      - name: Playwright version
-        id: pw
+      - name: Check Playwright image version
         if: steps.detect.outputs.has_tests == 'true'
+        shell: bash
         run: |
-          echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-          echo "image=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: pw-cache
+          locked=$(node -p "require('@playwright/test/package.json').version")
+          if [ "$locked" != "$PLAYWRIGHT_IMAGE_VERSION" ]; then
+            echo "::error title=Playwright image drift::@playwright/test is $locked but the e2e container image is v$PLAYWRIGHT_IMAGE_VERSION. Update the container image tag and PLAYWRIGHT_IMAGE_VERSION in .github/workflows/ci.yml."
+            exit 1
+          fi
+      - if: steps.detect.outputs.has_tests == 'true'
+        run: npx prisma migrate deploy
+      - name: Cache Next.js build cache
         if: steps.detect.outputs.has_tests == 'true'
         uses: actions/cache@v6
         with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ steps.pw.outputs.image }}-${{ runner.arch }}-${{ steps.pw.outputs.version }}
-      - name: Install Chromium OS dependencies
-        if: steps.detect.outputs.has_tests == 'true'
-        timeout-minutes: 10
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          printf '%s\n' 'DPkg::Lock::Timeout "300";' 'Acquire::Retries "3";' \
-            'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
-            | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
-          sudo env "PATH=$PATH" DEBIAN_FRONTEND=noninteractive ./node_modules/.bin/playwright install-deps chromium
-      - name: Install Chromium
-        if: steps.detect.outputs.has_tests == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-        env:
-          DEBUG: pw:install
-        run: npx playwright install chromium
-      - if: steps.detect.outputs.has_tests == 'true'
-        run: npx prisma migrate deploy
+          path: web/.next/cache
+          key: nextjs-e2e-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-${{ hashFiles('web/src/**', 'web/public/**', 'web/prisma/schema.prisma', 'web/next.config.ts', 'web/tsconfig.json') }}
+          restore-keys: |
+            nextjs-e2e-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-
       - if: steps.detect.outputs.has_tests == 'true'
         run: npm run build
       - if: steps.detect.outputs.has_tests == 'true'
