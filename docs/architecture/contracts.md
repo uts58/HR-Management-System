@@ -257,6 +257,66 @@ Implemented by Backend in `web/src/server/performance/`. Types: `contracts/perfo
 
 ---
 
+## MCP
+
+Opt-in MCP server at `/api/mcp` (ADR-0010). Types: `contracts/mcp.ts`. Active only when the env gate `MCP_ENABLED=true` **and** the org setting switched on in-app by an HR admin (default off) are both on (`McpStatus`).
+
+### Tools
+
+Each tool calls exactly one existing service function, so errors and role rules are the ones listed in the domain sections above. Role and scope per tool are in `MCP_TOOL_POLICY`.
+
+| Tool | Role | Scope | Input → Output |
+|---|---|---|---|
+| `get_my_profile` | any | read | `{}` → `McpEmployee` |
+| `list_my_leave` | any | read | `{}` → `{ items: McpLeaveRequest[] }` |
+| `list_notices` | any | read | `{ limit? }` (1–50, default 5) → `{ items: Notice[] }` |
+| `list_departments` | HR_ADMIN | read | `{}` → `{ items: Department[] }` |
+| `list_positions` | HR_ADMIN | read | `{}` → `{ items: Position[] }` |
+| `list_employees` | HR_ADMIN | read | `{ status? }` → `{ items: EmployeeListItem[] }` |
+| `get_employee` | HR_ADMIN | read | `{ id }` → `McpEmployee` |
+| `list_pending_leave` | HR_ADMIN | read | `{}` → `{ items: McpLeaveRequest[] }` |
+| `list_all_leave` | HR_ADMIN | read | `{}` → `{ items: McpLeaveRequest[] }` |
+| `request_leave` | any | read_write | `ApplyForLeaveInput` → `McpLeaveRequest` |
+| `decide_leave` | HR_ADMIN | read_write | `{ id, decision }` → `McpLeaveRequest` (Leave rule 7a applies) |
+
+Failed calls return `McpToolError` (`code`, `message`, `fieldErrors?`; ADR-0006 codes) with `isError: true`.
+
+### `McpAccessService` (Backend, behind the token and settings UI)
+
+| Function | Role | Input → Output | Errors |
+|---|---|---|---|
+| `getMcpStatus(actor)` | any | → `McpStatus { available, enabled, active }` | – |
+| `setMcpEnabled(actor, enabled)` | HR_ADMIN | → `McpStatus`; audit-logged | `FORBIDDEN` (env gate off) |
+| `createMyAccessToken(actor, CreateAccessTokenInput)` | any | → `CreatedAccessToken` (secret shown once) | `FORBIDDEN` (not active), `VALIDATION`, `CONFLICT` (10 active) |
+| `listMyAccessTokens(actor)` | any | → `AccessTokenSummary[]` | – |
+| `revokeMyAccessToken(actor, id)` | any | → `void`, idempotent | `NOT_FOUND` (incl. someone else's) |
+| `listAllAccessTokens(actor)` | HR_ADMIN | → `AdminAccessTokenSummary[]` (with owner; never the secret) | `FORBIDDEN` |
+| `revokeAnyAccessToken(actor, id)` | HR_ADMIN | → `void`, idempotent; audit-logged | `NOT_FOUND`, `FORBIDDEN` |
+
+List and revoke work while MCP is switched off in-app.
+
+### Access tokens (`AccessTokenApi`, server-only, Security)
+
+| Function | Caller | Notes |
+|---|---|---|
+| `createAccessToken(userId, CreateAccessTokenInput)` | `McpAccessService.createMyAccessToken` | → `CreatedAccessToken`; caller checks the actor and that MCP is active. `CONFLICT` at 10 active tokens. |
+| `listAccessTokens(userId)` | `McpAccessService` (own) | → `AccessTokenSummary[]`, newest first |
+| `revokeAccessToken(userId, id)` | `McpAccessService` (own) | idempotent; `NOT_FOUND` for another user's token |
+| `listAllAccessTokens()` / `revokeAccessTokenById(tx, id)` | `McpAccessService` (HR) | role checked by the caller |
+| `revokeAllAccessTokens(tx, userId)` | `disableLogin`, `issueTemporaryPassword` | same transaction as the caller |
+| `authenticateBearer(headers)` / `requireBearer(headers)` | `/api/mcp` only | → `TokenSession`; `UNAUTHENTICATED` / `FORBIDDEN` (`mustChangePassword`) |
+
+### Business rules
+
+1. Scopes: exactly one of `read` / `read_write`, plus optional `pii`. Expiry 7/30/90 days, default and maximum 90; no non-expiring tokens. Token format `hrm_pat_<id>_<secret>`, stored as SHA-256 only.
+2. Without `pii`, employee reads return `pii: null` instead of `dateOfBirth`, `contactNo`, `gender`, `maritalStatus` (`MCP_PII_FIELDS`), and every leave result (`McpLeaveRequest`, own requests included) returns `pii: null` instead of `reason` (`MCP_LEAVE_PII_FIELDS`). Placeholder emails are returned as `null`.
+3. Tokens stop working on revocation, expiry, termination or HR password reset, and are `FORBIDDEN` while `mustChangePassword` is set. Turning MCP off (env or in-app) doesn't revoke them; they work again when it's turned back on. HTTP-level failures use `MCP_HTTP_ERRORS` (one `invalid_token` message for unknown, expired and revoked).
+3a. `read_write` adds `request_leave` for EMPLOYEE, and `request_leave` + `decide_leave` for HR_ADMIN. `pii` only affects records the user can already read (for an EMPLOYEE, their own profile and leave requests) and applies to own records too.
+4. `list_my_leave` does not mark decisions as seen (Leave rule 5).
+5. Every call is audit-logged with ids only (ADR-0010 section 8). Write tools ship only after #29.
+
+---
+
 ## Dropped
 
 - `Message` model and table: unused, dropped (director decision).
