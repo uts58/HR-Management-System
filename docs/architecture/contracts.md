@@ -44,10 +44,12 @@ Implemented by Security in `web/src/auth/` on **Better Auth** (Prisma adapter, d
 
 | Function | Behaviour |
 |---|---|
-| `createLoginAccount(tx, { employeeId, username, displayName, email?, role })` | Creates the Better Auth `user` + credential `account` inside the caller's transaction, with a random temporary password (≥12 chars) and `mustChangePassword = true`. If no usable email is supplied (missing or already taken), it uses `<username>@users.invalid` **and sets `emailIsPlaceholder = true`**; a DB CHECK rejects a placeholder address without the flag. Returns `{ userId, credentials }`. `CONFLICT` on a taken username. |
-| `issueTemporaryPassword(tx, userId)` | New temporary password, `mustChangePassword = true`, all sessions revoked. `NOT_FOUND` if the user or its credential account is missing. |
-| `updateDisplayName(tx, userId, name)` | Sets the user's display name (`user.name`). `updateEmployee` calls it in the same transaction when HR renames an employee (director ruling, Backend Phase 1b). Never changes the username. |
-| `disableLogin(tx, userId)` | Sets `users.disabledAt = now`, which blocks sign-in and `getSession()`, and deletes all of the user's sessions (termination). Our `role` column is the source of truth; Better Auth's admin-plugin `role`/`banned` fields are not used. |
+| `createLoginAccount(tx, actor, { employeeId, username, displayName, email?, role })` | Creates the Better Auth `user` + credential `account` inside the caller's transaction, with a random temporary password (≥12 chars) and `mustChangePassword = true`. If no usable email is supplied (missing or already taken), it uses `<username>@users.invalid` **and sets `emailIsPlaceholder = true`**; a DB CHECK rejects a placeholder address without the flag. Returns `{ userId, credentials }`. `CONFLICT` on a taken username. |
+| `issueTemporaryPassword(tx, actor, userId)` | New temporary password, `mustChangePassword = true`, all sessions revoked. `NOT_FOUND` if the user or its credential account is missing. |
+| `updateDisplayName(tx, actor, userId, name)` | Sets the user's display name (`user.name`). `updateEmployee` calls it in the same transaction when HR renames an employee (director ruling, Backend Phase 1b). Never changes the username. |
+| `disableLogin(tx, actor, userId)` | Sets `users.disabledAt = now`, which blocks sign-in and `getSession()`, and deletes all of the user's sessions (termination). Our `role` column is the source of truth; Better Auth's admin-plugin `role`/`banned` fields are not used. |
+
+Each function writes one audit entry (roadmap B3) through `tx`. `actor` is who made the change, or `null` for the system (`create-admin`). See `docs/data/schema-decisions.md` §7.
 
 **`user.additionalFields`** (Data schema, Security config; type `AuthUserAdditionalFields`). **All five are `input: false`**: no Better Auth endpoint can set them from a request. Only `AccountAdminApi` (and the `create-admin` CLI) write them.
 

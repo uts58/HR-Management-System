@@ -37,6 +37,7 @@ Prisma schema can't express these. They are hand-written at the end of `migratio
 | `CHECK (end_date >= start_date)` (NULL-tolerant) on `leave_requests`; the same on `appraisals.project_start/end` | Valid ranges. |
 | `CHECK (rating BETWEEN 1 AND 5)` on `appraisals` | The form only offers 1–5. |
 | `CHECK ((employment_status = 'TERMINATED') = (terminated_at IS NOT NULL))` | Soft-delete consistency. |
+| `audit_logs_no_update_or_delete` trigger (`BEFORE UPDATE OR DELETE`, raises) on `audit_logs`, plus `CHECK (jsonb_typeof(changes) = 'object')` (migration `20261202000000_audit_log`) | Audit entries are append-only (§7). |
 | `CHECK (employee_number IS NULL OR (employee_number <> '' AND employee_number = btrim(employee_number)))` on `employees` (migration `20261126000000_employee_job_fields`) | Services trim the employee number and store blank as NULL. The check stops `""`, `" A1"` and `"A1"` from becoming separate unique values. |
 
 ## 4. Enums and notable columns
@@ -67,3 +68,14 @@ Better Auth constraints that drove decisions: `user.email` is **required and uni
 
 1. `users.employee_id` is `Restrict` (no hard delete in v1). If hard delete is ever added, the user must be removed first.
 2. Some read-model columns are still nullable (`createdAt`, leave dates, appraisal project fields). Nothing writes NULL into them today; tightening them to NOT NULL is a separate change.
+
+## 7. Audit log (`audit_logs`, roadmap B3)
+
+| Item | Decision |
+|---|---|
+| What is recorded | One row per change: create, update and terminate on employees (`EMPLOYEE`) and login accounts (`ACCOUNT`), and every leave decision (`DECIDE` on `LEAVE_REQUEST`), including the pending requests that termination rejects. Roles live on the account (`users.role`), so a role assignment appears as the `role` field of an `ACCOUNT` entry; there is no separate role target. |
+| Columns | `actor_user_id` (NULL = the system, i.e. the `create-admin` CLI), `action` (`audit_action`: `CREATE`, `UPDATE`, `TERMINATE`, `DECIDE`), `target_type` (`audit_target_type`), `target_id` (`TEXT`, because account ids are strings), `changes` (`JSONB` object `{ "<field>": { "before": v, "after": v } }` holding only changed fields), `created_at`. |
+| Same transaction | Services write the entry through the transaction client of the change, with `recordAudit(tx, { actor, action, target, before, after })` in `web/src/server/audit/record.ts`, so the entry commits or rolls back with it. An `UPDATE` that changes no field writes nothing. |
+| Append-only | No `updated_at`: rows never change. A trigger rejects every `UPDATE` and `DELETE`, and no service exposes either. `TRUNCATE` (test resets only) is not blocked. `actor_user_id` is `Restrict`, like the other user references, because users are never hard-deleted. |
+| Secrets | Password hashes are never stored. A password change appears as `password: "[redacted]" → "[redacted, changed]"`. |
+| Indexes | `(created_at DESC, id DESC)` for the newest-first view, `(target_type, target_id)` and `actor_user_id` for its filters. |

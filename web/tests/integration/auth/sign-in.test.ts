@@ -190,7 +190,9 @@ describe("sign-in (POST /api/auth/sign-in/username)", () => {
       await loadSessionFromHeaders(cookieHeaders(r.cookie)),
     ).not.toBeNull();
 
-    await prisma.$transaction((tx) => accountAdmin.disableLogin(tx, userId));
+    await prisma.$transaction((tx) =>
+      accountAdmin.disableLogin(tx, null, userId),
+    );
 
     expect(await prisma.session.count({ where: { userId } })).toBe(0);
     expect(await loadSessionFromHeaders(cookieHeaders(r.cookie))).toBeNull();

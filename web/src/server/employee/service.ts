@@ -26,6 +26,8 @@ import {
   updateEmployeeSchema,
 } from "@/lib/validation/employee";
 import { accountAdmin as defaultAccountAdmin } from "../account-admin-seam";
+import { recordAudit } from "../audit/record";
+import { recordLeaveDecision } from "../leave/audit";
 import { db, type Tx } from "../db";
 import {
   conflictError,
@@ -34,6 +36,7 @@ import {
   validationError,
 } from "../errors";
 import { assertRole, fullName, lockHrAdminSet } from "../shared";
+import { employeeAuditSelect, employeeSnapshot } from "./audit";
 
 export const MESSAGES = {
   notFound: "Employee not found.",
@@ -298,9 +301,16 @@ export function createEmployeeService(
 
           const employee = await tx.employee.create({
             data: { ...toEmployeeData(input), employmentStatus: "ACTIVE" },
-            select: { id: true },
+            select: { id: true, ...employeeAuditSelect },
           });
-          const { credentials } = await accounts.createLoginAccount(tx, {
+          await recordAudit(tx, {
+            actor,
+            action: "CREATE",
+            target: { type: "EMPLOYEE", id: employee.id },
+            before: null,
+            after: employeeSnapshot(employee),
+          });
+          const { credentials } = await accounts.createLoginAccount(tx, actor, {
             employeeId: employee.id,
             username,
             displayName: fullName(input),
@@ -329,15 +339,11 @@ export function createEmployeeService(
       const input = updateEmployeeSchema.parse(raw);
       try {
         return await db.$transaction(async (tx) => {
+          // Row lock so the audit entry's "before" is the row this update replaces.
+          await tx.$executeRaw`SELECT 1 FROM employees WHERE id = ${id} FOR UPDATE`;
           const current = await tx.employee.findFirst({
             where: { id },
-            select: {
-              employmentStatus: true,
-              firstName: true,
-              middleName: true,
-              lastName: true,
-              user: { select: { id: true } },
-            },
+            select: { ...employeeAuditSelect, user: { select: { id: true } } },
           });
           if (!current) throw notFoundError(MESSAGES.notFound);
           if (current.employmentStatus === "TERMINATED") {
@@ -349,9 +355,26 @@ export function createEmployeeService(
             data: toEmployeeData(input),
           });
           if (count === 0) throw conflictError(MESSAGES.terminatedEdit);
+          await recordAudit(tx, {
+            actor,
+            action: "UPDATE",
+            target: { type: "EMPLOYEE", id },
+            before: employeeSnapshot(current),
+            after: employeeSnapshot(
+              await tx.employee.findUniqueOrThrow({
+                where: { id },
+                select: employeeAuditSelect,
+              }),
+            ),
+          });
           const newName = fullName(input);
           if (current.user && newName !== fullName(current)) {
-            await accounts.updateDisplayName(tx, current.user.id, newName);
+            await accounts.updateDisplayName(
+              tx,
+              actor,
+              current.user.id,
+              newName,
+            );
           }
           return toDetail(
             await tx.employee.findUniqueOrThrow({
@@ -376,7 +399,7 @@ export function createEmployeeService(
         const target = await tx.employee.findFirst({
           where: { id },
           select: {
-            employmentStatus: true,
+            ...employeeAuditSelect,
             user: { select: { id: true, role: true } },
           },
         });
@@ -400,12 +423,22 @@ export function createEmployeeService(
         }
 
         const now = new Date();
-        await tx.employee.update({
+        const terminated = await tx.employee.update({
           where: { id },
           data: { employmentStatus: "TERMINATED", terminatedAt: now },
+          select: employeeAuditSelect,
         });
-        if (target.user) await accounts.disableLogin(tx, target.user.id);
-        await tx.leaveRequest.updateMany({
+        await recordAudit(tx, {
+          actor,
+          action: "TERMINATE",
+          target: { type: "EMPLOYEE", id },
+          before: employeeSnapshot(target),
+          after: employeeSnapshot(terminated),
+        });
+        if (target.user) {
+          await accounts.disableLogin(tx, actor, target.user.id);
+        }
+        const rejected = await tx.leaveRequest.updateManyAndReturn({
           where: { employeeId: id, status: "PENDING" },
           data: {
             status: "REJECTED",
@@ -413,7 +446,15 @@ export function createEmployeeService(
             decidedById: actor.userId,
             seenByEmployee: false,
           },
+          select: { id: true },
         });
+        for (const leave of rejected) {
+          await recordLeaveDecision(tx, actor, leave.id, {
+            status: "REJECTED",
+            decidedAt: now,
+            selfApproved: false,
+          });
+        }
         return toDetail(
           await tx.employee.findUniqueOrThrow({
             where: { id },
@@ -436,7 +477,7 @@ export function createEmployeeService(
           throw conflictError(MESSAGES.terminatedReset);
         }
         if (!target.user) throw notFoundError(MESSAGES.noAccount);
-        return accounts.issueTemporaryPassword(tx, target.user.id);
+        return accounts.issueTemporaryPassword(tx, actor, target.user.id);
       });
     },
   };

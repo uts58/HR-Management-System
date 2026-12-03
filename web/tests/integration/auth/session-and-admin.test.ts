@@ -330,7 +330,7 @@ describe("AccountAdminApi", () => {
     const e3 = await createEmployee({ firstName: "Cy", lastName: "Oh" });
 
     const a = await prisma.$transaction((tx) =>
-      accountAdmin.createLoginAccount(tx, {
+      accountAdmin.createLoginAccount(tx, null, {
         employeeId: e1,
         username: "Ann.Lee",
         displayName: "Ann Lee",
@@ -351,7 +351,7 @@ describe("AccountAdminApi", () => {
     expect(isArgon2idHash((await credentialHash(a.userId))!)).toBe(true);
 
     const b = await prisma.$transaction((tx) =>
-      accountAdmin.createLoginAccount(tx, {
+      accountAdmin.createLoginAccount(tx, null, {
         employeeId: e2,
         username: "bob",
         displayName: "Bob Kay",
@@ -360,7 +360,7 @@ describe("AccountAdminApi", () => {
       }),
     );
     const c = await prisma.$transaction((tx) =>
-      accountAdmin.createLoginAccount(tx, {
+      accountAdmin.createLoginAccount(tx, null, {
         employeeId: e3,
         username: "cy.oh",
         displayName: "Cy Oh",
@@ -394,7 +394,7 @@ describe("AccountAdminApi", () => {
     await createUser({ username: "taken" });
     await expect(
       prisma.$transaction((tx) =>
-        accountAdmin.createLoginAccount(tx, {
+        accountAdmin.createLoginAccount(tx, null, {
           employeeId: e1,
           username: "TAKEN",
           displayName: "X",
@@ -405,7 +405,7 @@ describe("AccountAdminApi", () => {
 
     await expect(
       prisma.$transaction(async (tx) => {
-        await accountAdmin.createLoginAccount(tx, {
+        await accountAdmin.createLoginAccount(tx, null, {
           employeeId: e2,
           username: "rolled.back",
           displayName: "Y",
@@ -427,7 +427,7 @@ describe("AccountAdminApi", () => {
     const old = (await signIn("jane", "jane-pass-1")).cookie;
 
     const creds = await prisma.$transaction((tx) =>
-      accountAdmin.issueTemporaryPassword(tx, userId),
+      accountAdmin.issueTemporaryPassword(tx, null, userId),
     );
     expect(creds.username).toBe("jane");
     expect(await loadSessionFromHeaders(cookieHeaders(old))).toBeNull();
@@ -441,7 +441,7 @@ describe("AccountAdminApi", () => {
     const noCred = await createUser({ username: "nocred", format: "none" });
     await expect(
       prisma.$transaction((tx) =>
-        accountAdmin.issueTemporaryPassword(tx, noCred),
+        accountAdmin.issueTemporaryPassword(tx, null, noCred),
       ),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
@@ -453,7 +453,7 @@ describe("AccountAdminApi", () => {
     });
 
     await prisma.$transaction((tx) =>
-      accountAdmin.updateDisplayName(tx, userId, "  Jane   Smith "),
+      accountAdmin.updateDisplayName(tx, null, userId, "  Jane   Smith "),
     );
     expect(
       await prisma.user.findUniqueOrThrow({
@@ -465,7 +465,7 @@ describe("AccountAdminApi", () => {
 
     await expect(
       prisma.$transaction(async (tx) => {
-        await accountAdmin.updateDisplayName(tx, userId, "Rolled Back");
+        await accountAdmin.updateDisplayName(tx, null, userId, "Rolled Back");
         throw new Error("caller failed later");
       }),
     ).rejects.toThrow("caller failed later");
@@ -475,12 +475,12 @@ describe("AccountAdminApi", () => {
 
     await expect(
       prisma.$transaction((tx) =>
-        accountAdmin.updateDisplayName(tx, "no-such-user", "X"),
+        accountAdmin.updateDisplayName(tx, null, "no-such-user", "X"),
       ),
     ).rejects.toMatchObject({ name: "ServiceError", code: "NOT_FOUND" });
     await expect(
       prisma.$transaction((tx) =>
-        accountAdmin.updateDisplayName(tx, userId, "   "),
+        accountAdmin.updateDisplayName(tx, null, userId, "   "),
       ),
     ).rejects.toMatchObject({ code: "VALIDATION" });
   });
@@ -488,12 +488,12 @@ describe("AccountAdminApi", () => {
   it("issueTemporaryPassword / disableLogin: NOT_FOUND for an unknown user", async () => {
     await expect(
       prisma.$transaction((tx) =>
-        accountAdmin.issueTemporaryPassword(tx, "no-such-user"),
+        accountAdmin.issueTemporaryPassword(tx, null, "no-such-user"),
       ),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(
       prisma.$transaction((tx) =>
-        accountAdmin.disableLogin(tx, "no-such-user"),
+        accountAdmin.disableLogin(tx, null, "no-such-user"),
       ),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });

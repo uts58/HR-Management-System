@@ -9,7 +9,7 @@ export const BASE_URL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
 export async function resetDb(): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "sessions", "accounts", "verifications", "users", "leave_requests", "appraisals", "employees" RESTART IDENTITY CASCADE',
+    'TRUNCATE "sessions", "accounts", "verifications", "users", "leave_requests", "appraisals", "audit_logs", "employees" RESTART IDENTITY CASCADE',
   );
 }
 

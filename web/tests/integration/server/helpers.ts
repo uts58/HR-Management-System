@@ -21,7 +21,7 @@ export async function resetDatabase(): Promise<void> {
   await db.$executeRawUnsafe(`
     TRUNCATE TABLE
       leave_requests, appraisals, notices, sessions, accounts, verifications,
-      users, employees, departments, positions
+      audit_logs, users, employees, departments, positions
     RESTART IDENTITY CASCADE`);
 }
 
@@ -89,26 +89,30 @@ export function recordingAccountAdmin(failOn?: keyof AccountAdminApi): {
     if (failOn === method) throw new Error(`forced ${method} failure`);
   };
   const api: AccountAdminApi = {
-    async createLoginAccount(tx, input) {
+    async createLoginAccount(tx, actor, input) {
       calls.push(`create:${input.username}`);
-      const result = await accountAdmin.createLoginAccount(tx, input);
+      const result = await accountAdmin.createLoginAccount(tx, actor, input);
       maybeFail("createLoginAccount");
       return result;
     },
-    async issueTemporaryPassword(tx, userId) {
+    async issueTemporaryPassword(tx, actor, userId) {
       calls.push(`reset:${userId}`);
-      const result = await accountAdmin.issueTemporaryPassword(tx, userId);
+      const result = await accountAdmin.issueTemporaryPassword(
+        tx,
+        actor,
+        userId,
+      );
       maybeFail("issueTemporaryPassword");
       return result;
     },
-    async disableLogin(tx, userId) {
+    async disableLogin(tx, actor, userId) {
       calls.push(`disable:${userId}`);
-      await accountAdmin.disableLogin(tx, userId);
+      await accountAdmin.disableLogin(tx, actor, userId);
       maybeFail("disableLogin");
     },
-    async updateDisplayName(tx, userId, name) {
+    async updateDisplayName(tx, actor, userId, name) {
       calls.push(`rename:${userId}:${name}`);
-      await accountAdmin.updateDisplayName(tx, userId, name);
+      await accountAdmin.updateDisplayName(tx, actor, userId, name);
       maybeFail("updateDisplayName");
     },
   };

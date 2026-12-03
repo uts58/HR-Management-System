@@ -8,6 +8,7 @@ import {
   HistoryIcon,
   LayoutDashboardIcon,
   MegaphoneIcon,
+  ScrollTextIcon,
   StarIcon,
   UserPlusIcon,
   UsersIcon,
@@ -89,6 +90,10 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: ClipboardListIcon,
         },
       ],
+    },
+    {
+      label: "Administration",
+      items: [{ label: "Audit log", href: "/audit", icon: ScrollTextIcon }],
     },
   ],
   EMPLOYEE: [
