@@ -1,5 +1,10 @@
 import type { Actor, IsoDate, UserId, UtcTimestamp } from "./common";
 
+/**
+ * Append-only list: new kinds (e.g. an MCP tool call) are added with
+ * `ALTER TYPE audit_action ADD VALUE`, which is not a breaking change.
+ * Code that switches on AuditAction must handle unknown future values.
+ */
 export const AUDIT_ACTIONS = [
   "CREATE",
   "UPDATE",
@@ -30,6 +35,15 @@ export const AUDIT_TARGET_TYPE_LABELS: Readonly<
   LEAVE_REQUEST: "Leave request",
 };
 
+/** The channel a change came through (ADR-0010). */
+export const AUDIT_SOURCES = ["WEB", "MCP"] as const;
+export type AuditSource = (typeof AUDIT_SOURCES)[number];
+
+export const AUDIT_SOURCE_LABELS: Readonly<Record<AuditSource, string>> = {
+  WEB: "Web app",
+  MCP: "MCP",
+};
+
 /** Filter value for entries written by the system (no signed-in actor). */
 export const AUDIT_SYSTEM_ACTOR = "system";
 
@@ -56,6 +70,7 @@ export interface AuditEntry {
   /** Null when the system made the change (e.g. the create-admin CLI). */
   actor: AuditActorRef | null;
   action: AuditAction;
+  source: AuditSource;
   target: { type: AuditTargetType; id: string; label: string | null };
   changes: AuditChange[];
 }

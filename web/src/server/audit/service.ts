@@ -96,6 +96,7 @@ export const auditService: AuditService = {
         id: true,
         createdAt: true,
         action: true,
+        source: true,
         targetType: true,
         targetId: true,
         changes: true,
@@ -116,6 +117,7 @@ export const auditService: AuditService = {
           }
         : null,
       action: r.action,
+      source: r.source,
       target: {
         type: r.targetType,
         id: r.targetId,

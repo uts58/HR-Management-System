@@ -2,6 +2,7 @@ import "server-only";
 
 import type {
   AuditAction,
+  AuditSource,
   AuditTargetType,
   AuditValue,
 } from "@/contracts/audit";
@@ -23,8 +24,10 @@ export type StoredAuditChanges = Record<
 
 export interface AuditEvent {
   /** Who made the change; null for the system (e.g. the create-admin CLI). */
-  actor: Pick<Actor, "userId"> | null;
+  actor: Pick<Actor, "userId" | "source"> | null;
   action: AuditAction;
+  /** Defaults to the actor's source, then WEB. */
+  source?: AuditSource;
   target: { type: AuditTargetType; id: string | number };
   /** The record before the change; null for a create. */
   before: AuditSnapshot | null;
@@ -74,6 +77,7 @@ export async function recordAudit(
     data: {
       actorUserId: event.actor?.userId ?? null,
       action: event.action,
+      source: event.source ?? event.actor?.source ?? "WEB",
       targetType: event.target.type,
       targetId: String(event.target.id),
       changes,

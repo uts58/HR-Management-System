@@ -4,11 +4,15 @@ CREATE TYPE "audit_action" AS ENUM ('CREATE', 'UPDATE', 'TERMINATE', 'DECIDE');
 -- CreateEnum
 CREATE TYPE "audit_target_type" AS ENUM ('EMPLOYEE', 'ACCOUNT', 'LEAVE_REQUEST');
 
+-- CreateEnum
+CREATE TYPE "audit_source" AS ENUM ('WEB', 'MCP');
+
 -- CreateTable
 CREATE TABLE "audit_logs" (
     "id" SERIAL NOT NULL,
     "actor_user_id" TEXT,
     "action" "audit_action" NOT NULL,
+    "source" "audit_source" NOT NULL DEFAULT 'WEB',
     "target_type" "audit_target_type" NOT NULL,
     "target_id" TEXT NOT NULL,
     "changes" JSONB NOT NULL,

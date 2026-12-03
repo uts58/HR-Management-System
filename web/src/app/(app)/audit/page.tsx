@@ -6,6 +6,7 @@ import {
   AUDIT_ACTIONS,
   AUDIT_ACTION_LABELS,
   AUDIT_LIST_LIMIT,
+  AUDIT_SOURCE_LABELS,
   AUDIT_SYSTEM_ACTOR,
   AUDIT_TARGET_TYPES,
   AUDIT_TARGET_TYPE_LABELS,
@@ -266,7 +267,16 @@ export default async function AuditLogPage({
                     <TableCell>
                       <ActorName entry={e} />
                     </TableCell>
-                    <TableCell>{AUDIT_ACTION_LABELS[e.action]}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span>{AUDIT_ACTION_LABELS[e.action] ?? e.action}</span>
+                        {e.source !== "WEB" && (
+                          <span className="text-xs text-muted-foreground">
+                            via {AUDIT_SOURCE_LABELS[e.source] ?? e.source}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <div className="flex flex-col">
                         <span className="font-medium">

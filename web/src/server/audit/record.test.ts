@@ -53,6 +53,7 @@ describe("recordAudit", () => {
       data: {
         actorUserId: "u-1",
         action: "TERMINATE",
+        source: "WEB",
         targetType: "EMPLOYEE",
         targetId: "7",
         changes: {
@@ -77,6 +78,24 @@ describe("recordAudit", () => {
         data: expect.objectContaining({ actorUserId: null }),
       }),
     );
+  });
+
+  it("takes the source from the event, then the actor, then WEB", async () => {
+    const { tx, create } = fakeTx();
+    const base = {
+      action: "CREATE" as const,
+      target: { type: "EMPLOYEE" as const, id: 1 },
+      before: null,
+      after: { firstName: "Ann" },
+    };
+    await recordAudit(tx, { ...base, actor: { userId: "u", source: "MCP" } });
+    await recordAudit(tx, { ...base, actor, source: "MCP" });
+    await recordAudit(tx, { ...base, actor });
+    expect(
+      create.mock.calls.map(
+        (c) => (c as unknown as [{ data: { source: string } }])[0].data.source,
+      ),
+    ).toEqual(["MCP", "MCP", "WEB"]);
   });
 
   it("an UPDATE that changed nothing writes nothing", async () => {

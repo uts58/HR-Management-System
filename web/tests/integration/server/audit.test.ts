@@ -176,10 +176,23 @@ describe("audit entries are written with each change", () => {
       targetType: "LEAVE_REQUEST",
       targetId: String(r.id),
     });
+    expect(rows[0]!.source).toBe("WEB");
     expect(rows[0]!.changes).toMatchObject({
       status: { before: "PENDING", after: "APPROVED" },
       decidedById: { before: null, after: hr.user.id },
     });
+  });
+
+  it("an actor marked as MCP marks every entry of the change as MCP", async () => {
+    const { hr, emp } = await setup();
+    const r = await leaveService.applyForLeave(emp.actor, leave);
+    await employeeService.terminateEmployee(
+      { ...hr.actor, source: "MCP" },
+      emp.employee.id,
+    );
+    const rows = await entries();
+    expect(rows.map((x) => x.source)).toEqual(["MCP", "MCP", "MCP"]);
+    expect(rows[2]!.targetId).toBe(String(r.id));
   });
 
   it("resetEmployeePassword: one ACCOUNT UPDATE with the password redacted", async () => {

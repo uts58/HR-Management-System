@@ -82,6 +82,13 @@ enum AuditAction {
   @@map("audit_action")
 }
 
+enum AuditSource {
+  WEB
+  MCP
+
+  @@map("audit_source")
+}
+
 enum AuditTargetType {
   EMPLOYEE
   ACCOUNT
@@ -292,6 +299,7 @@ model AuditLog {
   actorUserId String?         @map("actor_user_id")
   actor       User?           @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
   action      AuditAction
+  source      AuditSource     @default(WEB)
   targetType  AuditTargetType @map("target_type")
   targetId    String          @map("target_id")
   // { "<field>": { "before": <value>, "after": <value> } } for changed fields only.

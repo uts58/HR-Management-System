@@ -58,6 +58,7 @@ describe("accountAdmin.updateDisplayName", () => {
       data: {
         actorUserId: "admin-1",
         action: "UPDATE",
+        source: "WEB",
         targetType: "ACCOUNT",
         targetId: "user-1",
         changes: { name: { before: "Jane Doe", after: "Jane Smith" } },
