@@ -61,8 +61,12 @@ snippets, because most HR users will not know the term.
   access** next to "Change password".
 - **Breadcrumbs:** Dashboard > My profile > AI assistant access
   (> Create token); Settings > AI assistant access.
-- **HR admin setting:** new last nav group **Settings** with one item **AI
-  assistant access** (`BotIcon`). Placement is for the PM to confirm (Q2).
+- **HR admin setting:** new nav group **Settings** in `NAV_BY_ROLE.HR_ADMIN`
+  (`nav-config.ts`), placed last, directly after the **Appraisals** group
+  (order: Dashboard, Employees, Notices, Leave, Appraisals, Settings). One
+  item, **AI assistant access** (`BotIcon`, `/settings/ai-access`). The
+  `EMPLOYEE` nav does not get the group, so it is hidden for everyone except
+  HR admins. Owner decision.
 - **Env gate off (W8):** nothing about the feature renders anywhere. The
   pages call `notFound()`, matching ADR-0010 ("the in-app switch and the token
   pages are not shown"). There is no "ask your operator" screen in the app;
@@ -183,8 +187,9 @@ Create access token
 |                                                            |
 | [ ] Include personal details                               |
 |     Lets the assistant read date of birth, contact number, |
-|     gender and marital status on the employee records you  |
-|     can already see. Leave this off unless you need it.    |
+|     gender and marital status, and leave reasons, on the   |
+|     records you can already see, including your own.       |
+|     Leave this off unless you need it.                     |
 |     [ ] I understand these details will be sent to my      |
 |         assistant's provider.   (only when ticked above)   |
 |                                                            |
@@ -213,9 +218,12 @@ Create access token
   90 days, from `ACCESS_TOKEN_EXPIRY_DAYS`; default 90. Each label shows the
   resulting date. No other options.
 - **Include personal details:** checkbox, default off. The hint lists the
-  four `MCP_PII_FIELDS` and says the scope only covers records the user can
-  already see (own record for an employee; any employee for an HR admin), so
-  it grants no extra access. Ticking it reveals a nested **required**
+  four `MCP_PII_FIELDS` plus leave reasons (`MCP_LEAVE_PII_FIELDS`; owner
+  decision: a leave reason is personal data) and says the scope only covers
+  records the user can already see (own record and own leave for an
+  employee; any employee and any leave request for an HR admin), so it grants
+  no extra access. Without it, the assistant gets no leave reasons at all,
+  not even the user's own (ADR-0010 §7). Ticking it reveals a nested **required**
   acknowledgement checkbox (ADR-0010 §7); submit fails with a field error if
   `pii` is on and the acknowledgement is off. Unticking hides and clears it.
 - **Egress alert:** always shown, not dismissible. `Alert` with
@@ -521,7 +529,7 @@ see or create token values.
 | Write warning | The assistant can act without asking you. Text it reads, such as a leave reason, could trick it into an action you didn't intend. |
 | Expiry label | Expires after |
 | Expiry options | 7 days ({date}) / 30 days ({date}) / 90 days ({date}) |
-| PII checkbox / hint | Include personal details / Lets the assistant read date of birth, contact number, gender and marital status on the employee records you can already see. Leave this off unless you need it. |
+| PII checkbox / hint | Include personal details / Lets the assistant read date of birth, contact number, gender and marital status, and leave reasons, on the records you can already see, including your own. Leave this off unless you need it. |
 | PII acknowledgement | I understand these details will be sent to my assistant's provider. |
 | Egress alert title | Your data will leave this system |
 | Egress alert body | Anything the assistant reads through this token is sent to the company that runs the assistant (for example Anthropic for Claude) and handled under their terms, not ours. Only connect assistants your organisation allows. |
@@ -671,12 +679,12 @@ format, Claude Desktop (not a v1 client), expiry options, write tools per
 role, assistant-side errors, token cap, disable/re-enable behaviour, HR view
 of all tokens, the in-app switch, and `pii` scope reach.
 
-Still open:
+Closed by the owner:
 
-1. **Leave `reason` as personal data** (ADR-0010 open question 2). v1 returns
-   leave reasons without the `pii` scope, and they can reveal health
-   information. If the answer is to withhold them, the PII hint and the
-   settings explainer gain "and leave reasons". Until then the egress alert
-   covers it generally.
-2. **Settings nav** (PM): is a new last "Settings" group the right home for
-   `/settings/ai-access`, or should it sit under an existing HR group?
+1. **Leave `reason` as personal data:** yes. Reasons are withheld without the
+   `pii` scope, own leave included (ADR-0010 §7); the PII hint now mentions
+   leave reasons.
+2. **Settings nav:** a new HR-admin-only **Settings** group after Appraisals,
+   holding `/settings/ai-access` (section 2).
+
+No questions are open.
