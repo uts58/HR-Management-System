@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/contracts/common";
-import { getEmployeeToolSchema } from "@/lib/validation/mcp";
+import {
+  decideLeaveToolSchema,
+  getEmployeeToolSchema,
+} from "@/lib/validation/mcp";
 import { createDefineTool } from "./tool";
 
 // No v1 read tool needs read_write, so pretend get_employee does to exercise
@@ -12,6 +15,8 @@ vi.mock("@/contracts/mcp", async (importOriginal) => {
     MCP_TOOL_POLICY: {
       ...actual.MCP_TOOL_POLICY,
       get_employee: { roles: ["HR_ADMIN"], access: "read_write" },
+      // A contract mistake that would open a write tool to read tokens.
+      decide_leave: { roles: ["HR_ADMIN"], access: "read" },
     },
   };
 });
@@ -43,5 +48,18 @@ describe("defineTool scope check", () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "FORBIDDEN", tool: "get_employee" }),
     );
+  });
+});
+
+describe("defineTool write-tool guard", () => {
+  it("refuses to define a write tool whose policy does not require read_write", () => {
+    expect(() =>
+      createDefineTool({ audit: vi.fn(), callLog: vi.fn() })({
+        name: "decide_leave",
+        description: "x",
+        schema: decideLeaveToolSchema,
+        handler: vi.fn(),
+      }),
+    ).toThrow(/must require read_write/);
   });
 });
