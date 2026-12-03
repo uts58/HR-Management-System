@@ -16,6 +16,11 @@ export type {
 export { getSession, requireRole, requireSession };
 export { AuthError, isAuthError } from "./errors";
 export { accountAdmin, setInitialPassword } from "./account-admin";
+export {
+  accessTokens,
+  authenticateBearer,
+  requireBearer,
+} from "./access-tokens";
 
 const _authApi: AuthApi = { getSession, requireSession, requireRole };
 void _authApi;

@@ -7,6 +7,10 @@ import type {
   AuditValue,
 } from "@/contracts/audit";
 import type { Actor } from "@/contracts/common";
+import {
+  MCP_AUDIT_MAX_TARGET_IDS,
+  type McpToolAuditEntry,
+} from "@/contracts/mcp";
 import type { Tx } from "../db";
 
 /** Shown instead of a secret (password hash) that changed. */
@@ -24,7 +28,7 @@ export type StoredAuditChanges = Record<
 
 export interface AuditEvent {
   /** Who made the change; null for the system (e.g. the create-admin CLI). */
-  actor: Pick<Actor, "userId" | "source"> | null;
+  actor: Pick<Actor, "userId" | "source" | "tokenId"> | null;
   action: AuditAction;
   /** Defaults to the actor's source, then WEB. */
   source?: AuditSource;
@@ -81,8 +85,40 @@ export async function recordAudit(
       targetType: event.target.type,
       targetId: String(event.target.id),
       changes,
+      tokenId: event.actor?.tokenId ?? null,
     },
     select: { id: true },
   });
   return true;
+}
+
+/**
+ * Writes the TOOL_CALL entry for one MCP tool call (ADR-0010 §8). Ids and the
+ * outcome only, never arguments or outputs. `targetIds` is capped at
+ * MCP_AUDIT_MAX_TARGET_IDS here too, so a caller cannot store an unbounded list.
+ */
+export async function recordMcpToolCall(
+  client: Pick<Tx, "auditLog">,
+  entry: McpToolAuditEntry,
+): Promise<void> {
+  const truncated = entry.targetIds.length > MCP_AUDIT_MAX_TARGET_IDS;
+  await client.auditLog.create({
+    data: {
+      actorUserId: entry.actorUserId,
+      action: "TOOL_CALL",
+      source: "MCP",
+      tokenId: entry.tokenId,
+      targetType: "MCP_TOOL",
+      targetId: entry.tool,
+      changes: {},
+      details: {
+        outcome: entry.outcome,
+        targetType: entry.targetType,
+        targetIds: entry.targetIds.slice(0, MCP_AUDIT_MAX_TARGET_IDS),
+        targetIdsTruncated: entry.targetIdsTruncated || truncated,
+      },
+      createdAt: new Date(entry.at),
+    },
+    select: { id: true },
+  });
 }

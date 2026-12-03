@@ -92,6 +92,7 @@ read `process.env` directly.
 | `BETTER_AUTH_URL`     | yes      | `http://localhost:3000`                                                                                           |
 | `TZ`                  | no       | `UTC`. Fixed in Docker, compose and CI; keep it in `.env` so `npm run dev` matches. There is no company time zone |
 | `LOG_LEVEL`           | no       | `info` (default)                                                                                                  |
+| `MCP_ENABLED`         | no       | `false` (default). Hard gate for the MCP server (ADR-0010); HR admins also have to switch it on in-app            |
 | `SKIP_ENV_VALIDATION` | no       | `1` skips validation **only during `next build`** (and in Vitest). Ignored with a warning at runtime              |
 
 To add a variable, update `src/env.ts`, `.env.example`, this table,

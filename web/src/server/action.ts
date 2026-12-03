@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { Role, type RequireOptions, type Session } from "@/contracts/auth";
 import type { ActionResult, Actor } from "@/contracts/common";
+import type { TokenSession } from "@/contracts/mcp";
 import * as authSeam from "./auth-seam";
 import type { AuthGate } from "./auth-seam";
 import { runAction, type ErrorLogger } from "./errors";
@@ -50,6 +51,18 @@ export function toActor(session: Session): Actor {
     userId: session.user.userId,
     employeeId: session.user.employeeId,
     role: session.user.role,
+  };
+}
+
+/**
+ * The Actor for an MCP request authenticated with a personal access token
+ * (ADR-0010). Audit entries written with it carry source MCP and the token id.
+ */
+export function toTokenActor(tokenSession: TokenSession): Actor {
+  return {
+    ...toActor(tokenSession.session),
+    source: "MCP",
+    tokenId: tokenSession.tokenId,
   };
 }
 
