@@ -1,9 +1,14 @@
 import "server-only";
 
 import type { Actor } from "@/contracts/common";
-import type { McpReadToolName, McpTokenGrant } from "@/contracts/mcp";
+import type {
+  McpReadToolName,
+  McpTokenGrant,
+  McpWriteToolName,
+} from "@/contracts/mcp";
 import type { McpTool } from "./tool";
 import * as readTools from "./tools/read";
+import * as writeTools from "./tools/write";
 
 /** Every v1 read tool, keyed by name. */
 export const MCP_READ_TOOL_DEFS: { [N in McpReadToolName]: McpTool<N> } = {
@@ -18,12 +23,21 @@ export const MCP_READ_TOOL_DEFS: { [N in McpReadToolName]: McpTool<N> } = {
   list_all_leave: readTools.listAllLeave,
 };
 
+/** Every v1 write tool, keyed by name. */
+export const MCP_WRITE_TOOL_DEFS: { [N in McpWriteToolName]: McpTool<N> } = {
+  request_leave: writeTools.requestLeave,
+  decide_leave: writeTools.decideLeave,
+};
+
 /** The tools to register for this token (ADR-0010 section 5, registration). */
 export function toolsFor(
   actor: Pick<Actor, "role">,
   grant: McpTokenGrant,
 ): McpTool[] {
-  return (Object.values(MCP_READ_TOOL_DEFS) as McpTool[]).filter((t) =>
-    t.isAllowed(actor, grant),
-  );
+  return (
+    [
+      ...Object.values(MCP_READ_TOOL_DEFS),
+      ...Object.values(MCP_WRITE_TOOL_DEFS),
+    ] as McpTool[]
+  ).filter((t) => t.isAllowed(actor, grant));
 }

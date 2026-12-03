@@ -7,13 +7,14 @@ import type { LeaveRequest } from "@/contracts/leave";
 import {
   MCP_AUDIT_MAX_TARGET_IDS,
   MCP_TOOL_POLICY,
+  MCP_WRITE_TOOLS,
   type AccessTokenId,
   type McpAccessScope,
-  type McpReadToolName,
   type McpTokenGrant,
   type McpToolAuditEntry,
   type McpToolError,
   type McpToolInputs,
+  type McpToolName,
   type McpToolOutputs,
   type McpToolPolicy,
   type McpToolResult,
@@ -61,11 +62,13 @@ export interface McpToolServiceOutputs {
   get_employee: EmployeeDetail;
   list_pending_leave: LeaveRequest[];
   list_all_leave: LeaveRequest[];
+  request_leave: LeaveRequest;
+  decide_leave: LeaveRequest;
 }
 
 type TargetType = McpToolAuditEntry["targetType"];
 
-interface OutputRule<N extends McpReadToolName> {
+interface OutputRule<N extends McpToolName> {
   targetType: TargetType;
   shape: (
     raw: McpToolServiceOutputs[N],
@@ -80,7 +83,7 @@ const list = <T>(items: T[]) => ({ items });
  * goes through the PII redaction here, keyed by tool name, so a tool cannot
  * return a service DTO unshaped.
  */
-const OUTPUT_RULES: { [N in McpReadToolName]: OutputRule<N> } = {
+const OUTPUT_RULES: { [N in McpToolName]: OutputRule<N> } = {
   get_my_profile: { targetType: "Employee", shape: toMcpEmployee },
   get_employee: { targetType: "Employee", shape: toMcpEmployee },
   list_my_leave: {
@@ -99,7 +102,16 @@ const OUTPUT_RULES: { [N in McpReadToolName]: OutputRule<N> } = {
   list_departments: { targetType: "Department", shape: list },
   list_positions: { targetType: "Position", shape: list },
   list_employees: { targetType: "Employee", shape: list },
+  request_leave: { targetType: "LeaveRequest", shape: toMcpLeaveRequest },
+  decide_leave: { targetType: "LeaveRequest", shape: toMcpLeaveRequest },
 };
+
+const WRITE_TOOLS: readonly McpToolName[] = MCP_WRITE_TOOLS;
+
+/** Whether the tool changes data (ADR-0010 section 6: request_leave, decide_leave). */
+export function isWriteTool(name: McpToolName): boolean {
+  return WRITE_TOOLS.includes(name);
+}
 
 type Id = number | string;
 
@@ -135,7 +147,7 @@ export function isToolAllowed(
 export const READ_ONLY_TOKEN_MESSAGE = "This token is read-only.";
 
 export interface ToolDefinition<
-  N extends McpReadToolName,
+  N extends McpToolName,
   S extends z.ZodType<McpToolInputs[N]>,
 > {
   name: N;
@@ -151,7 +163,7 @@ export interface ToolDefinition<
   inputTargetIds?: (input: z.output<S>) => Id[];
 }
 
-export interface McpTool<N extends McpReadToolName = McpReadToolName> {
+export interface McpTool<N extends McpToolName = McpToolName> {
   name: N;
   description: string;
   policy: McpToolPolicy;
@@ -185,7 +197,7 @@ export function createDefineTool({
   now = () => new Date(),
 }: DefineToolDeps) {
   return function defineTool<
-    N extends McpReadToolName,
+    N extends McpToolName,
     S extends z.ZodType<McpToolInputs[N]>,
   >(definition: ToolDefinition<N, S>): McpTool<N> {
     const knownPolicy: McpToolPolicy | undefined =
@@ -195,6 +207,14 @@ export function createDefineTool({
     if (!knownPolicy || !knownRule) {
       throw new Error(
         `defineTool: unknown tool ${JSON.stringify(definition.name)}`,
+      );
+    }
+    const write = isWriteTool(definition.name);
+    // Write tools need the read_write scope (ADR-0010 section 4); refuse to
+    // define one whose policy would let a read token through.
+    if (write && knownPolicy.access !== "read_write") {
+      throw new Error(
+        `defineTool: write tool ${definition.name} must require read_write`,
       );
     }
     const policy = knownPolicy;
@@ -245,7 +265,6 @@ export function createDefineTool({
           at: toIsoInstant(now()),
         });
       } catch (e) {
-        // Read tools fail closed: no audit entry, no data (ADR-0010 section 8).
         log({
           level: "error",
           time: now().toISOString(),
@@ -254,10 +273,15 @@ export function createDefineTool({
           tool: definition.name,
           error: e instanceof Error ? { name: e.name, message: e.message } : {},
         });
-        result = {
-          ok: false,
-          error: { code: "INTERNAL", message: INTERNAL_ERROR_MESSAGE },
-        };
+        // Read tools fail closed: no audit entry, no data. A write has
+        // already committed (with its own domain audit entry), so its result
+        // is still returned (ADR-0010 section 8).
+        if (!write) {
+          result = {
+            ok: false,
+            error: { code: "INTERNAL", message: INTERNAL_ERROR_MESSAGE },
+          };
+        }
       }
 
       callLog({
@@ -294,7 +318,7 @@ export const defineTool = createDefineTool({
  * MCP CallToolResult body (step 7): structured content plus the same data as
  * a JSON text block; failures are `isError` results the model can read.
  */
-export function toCallToolResult<N extends McpReadToolName>(
+export function toCallToolResult<N extends McpToolName>(
   result: McpToolResult<N>,
 ) {
   if (result.ok) {

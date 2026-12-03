@@ -6,10 +6,11 @@ import {
 import {
   MCP_NOTICE_LIMIT_DEFAULT,
   MCP_NOTICE_LIMIT_MAX,
-  type McpReadToolName,
   type McpToolInputs,
+  type McpToolName,
 } from "@/contracts/mcp";
 import { entityIdSchema } from "./common";
+import { applyForLeaveSchema, decideLeaveRequestSchema } from "./leave";
 
 // Tool inputs for the MCP server (ADR-0010 section 5). Every schema is strict:
 // an argument the tool does not know is a VALIDATION error, so a model cannot
@@ -56,8 +57,24 @@ export const getEmployeeToolSchema = z.strictObject({
   id: entityIdSchema,
 }) satisfies z.ZodType<McpToolInputs["get_employee"]>;
 
-/** One schema per v1 read tool; write tools are added with their tools. */
-export const mcpReadToolSchemas = {
+// Write tools reuse the UI schemas as-is (ADR-0010 section 5), made strict:
+// request_leave has no employee field (it always files for the caller), so a
+// model passing one gets VALIDATION instead of believing it was honoured.
+// decide_leave takes one id and one explicit decision; arrays, "all" or any
+// other value are rejected.
+
+export const requestLeaveToolSchema =
+  applyForLeaveSchema.strict() satisfies z.ZodType<
+    McpToolInputs["request_leave"]
+  >;
+
+export const decideLeaveToolSchema =
+  decideLeaveRequestSchema.strict() satisfies z.ZodType<
+    McpToolInputs["decide_leave"]
+  >;
+
+/** One schema per v1 tool. */
+export const mcpToolSchemas = {
   get_my_profile: getMyProfileToolSchema,
   list_my_leave: listMyLeaveToolSchema,
   list_notices: listNoticesToolSchema,
@@ -67,6 +84,8 @@ export const mcpReadToolSchemas = {
   get_employee: getEmployeeToolSchema,
   list_pending_leave: listPendingLeaveToolSchema,
   list_all_leave: listAllLeaveToolSchema,
+  request_leave: requestLeaveToolSchema,
+  decide_leave: decideLeaveToolSchema,
 } as const satisfies {
-  [N in McpReadToolName]: z.ZodType<McpToolInputs[N]>;
+  [N in McpToolName]: z.ZodType<McpToolInputs[N]>;
 };
