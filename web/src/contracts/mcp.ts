@@ -5,6 +5,7 @@
 
 import type { Role, Session } from "./auth";
 import type {
+  Actor,
   ErrorCode,
   FieldErrors,
   LeaveRequestId,
@@ -13,6 +14,7 @@ import type {
 } from "./common";
 import type {
   EmployeeDetail,
+  EmployeeRef,
   EmployeeListItem,
   EmployeeStatusFilter,
 } from "./employee";
@@ -73,6 +75,52 @@ export const MAX_ACTIVE_ACCESS_TOKENS = 10;
 export const INACTIVE_ACCESS_TOKEN_LIST_DAYS = 90;
 
 // ---------------------------------------------------------------------------
+// On/off switch (two levels) and the service behind the UI
+// ---------------------------------------------------------------------------
+
+export interface McpStatus {
+  /** Env `MCP_ENABLED`. false: MCP is unavailable and no UI can enable it. */
+  available: boolean;
+  /** Org setting toggled by HR admins in-app. Default false. */
+  enabled: boolean;
+  /** available && enabled: the endpoint serves requests and tokens can be created. */
+  active: boolean;
+}
+
+/**
+ * Backend service (web/src/server/mcp/access-service.ts) behind the token and
+ * settings UI. Wraps AccessTokenApi with role checks, the on/off gate and audit.
+ */
+export interface McpAccessService {
+  /** Any signed-in user; decides whether the UI shows MCP at all. */
+  getMcpStatus(actor: Actor): Promise<McpStatus>;
+
+  /**
+   * HR_ADMIN. FORBIDDEN when not `available`. Audit-logged in the same
+   * transaction. Turning it off does not revoke tokens.
+   */
+  setMcpEnabled(actor: Actor, enabled: boolean): Promise<McpStatus>;
+
+  /** Any role. FORBIDDEN unless `active`; CONFLICT at MAX_ACTIVE_ACCESS_TOKENS. */
+  createMyAccessToken(
+    actor: Actor,
+    input: CreateAccessTokenInput,
+  ): Promise<CreatedAccessToken>;
+
+  /** Any role, own tokens. Works while MCP is switched off in-app. */
+  listMyAccessTokens(actor: Actor): Promise<AccessTokenSummary[]>;
+
+  /** Any role, own token; NOT_FOUND for someone else's. Works while switched off. */
+  revokeMyAccessToken(actor: Actor, id: AccessTokenId): Promise<void>;
+
+  /** HR_ADMIN. Works while switched off. */
+  listAllAccessTokens(actor: Actor): Promise<AdminAccessTokenSummary[]>;
+
+  /** HR_ADMIN, any user's token; audit-logged. Works while switched off. */
+  revokeAnyAccessToken(actor: Actor, id: AccessTokenId): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
 // HTTP-level failures (before any tool runs)
 // ---------------------------------------------------------------------------
 
@@ -112,6 +160,16 @@ export interface AccessTokenSummary {
   revokedAt: UtcTimestamp | null;
 }
 
+/** HR admin view of any user's token. Never contains the secret or hash. */
+export interface AdminAccessTokenSummary extends AccessTokenSummary {
+  owner: {
+    userId: UserId;
+    username: string;
+    displayName: string;
+    employee: EmployeeRef | null;
+  };
+}
+
 export interface CreateAccessTokenInput {
   name: string;
   access: McpAccessScope;
@@ -134,7 +192,10 @@ export interface TokenSession {
 
 /** Server-only, implemented by Security in web/src/auth (ADR-0010). */
 export interface AccessTokenApi {
-  /** Signed-in user creates a token for themselves. FORBIDDEN when MCP is disabled. */
+  /**
+   * Creates a token for `userId`. The caller (McpAccessService) has already
+   * checked that MCP is active and the actor is that user.
+   */
   createAccessToken(
     userId: UserId,
     input: CreateAccessTokenInput,
@@ -148,6 +209,22 @@ export interface AccessTokenApi {
 
   /** Idempotent. NOT_FOUND for another user's token. */
   revokeAccessToken(userId: UserId, id: AccessTokenId): Promise<void>;
+
+  /**
+   * Every user's tokens for HR admins, newest first, same inactive window as
+   * listAccessTokens. The caller checks the HR_ADMIN role.
+   */
+  listAllAccessTokens(): Promise<AdminAccessTokenSummary[]>;
+
+  /**
+   * Revokes any user's token inside the caller's transaction (so the audit
+   * entry commits with it). Idempotent. NOT_FOUND for an unknown id. The
+   * caller checks the HR_ADMIN role.
+   */
+  revokeAccessTokenById<Tx>(
+    tx: Tx,
+    id: AccessTokenId,
+  ): Promise<{ userId: UserId; alreadyRevoked: boolean }>;
 
   /** Revokes every token of a user, inside the caller's transaction. */
   revokeAllAccessTokens<Tx>(tx: Tx, userId: UserId): Promise<number>;

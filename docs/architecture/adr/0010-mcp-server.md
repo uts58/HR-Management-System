@@ -24,16 +24,23 @@ Three things make this different from the UI:
 - **Methods:** `POST` only. `GET` and `DELETE` return 405. The route runs on the Node.js runtime and is dynamic.
 - **No new service, container or port.** The MCP layer contains no business logic: it builds an `Actor` from the token and calls the existing actor-first services (ADR-0003). Services still check role and ownership themselves.
 
-### 2. Feature flag
+### 2. On/off switch (two levels)
 
-- `MCP_ENABLED` in `web/src/env.ts` (Platform), a boolean parsed from a string (`z.stringbool()`), **default `false`**. Turning it on is an operator decision taken by an HR admin for their deployment.
-- While it is `false`:
-  - `/api/mcp` returns **404** for every method, before reading any header;
-  - the token management UI is hidden and `createAccessToken` throws `FORBIDDEN`;
-  - existing tokens stay in the table but cannot be used. Users can still list and revoke them.
-- The env var is read at boot (`env.ts` validates it), so changing it takes a restart, which makes `MCP_ENABLED=false` plus a restart the kill switch.
-- **Turning MCP off does not revoke tokens.** When it is turned back on, every token that is not revoked and not expired works again. The expiry clock keeps running while MCP is off. Operators who want tokens gone after an incident revoke them (or terminate/reset the user).
-- `MCP_ENABLED` is the only switch in v1. Whether to add an in-app on/off setting, and which would win, is an owner decision (open question 4).
+Owner decision: an env hard gate plus an in-app switch for HR admins. Types: `McpStatus`, `McpAccessService` in `contracts/mcp.ts`.
+
+1. **Env `MCP_ENABLED`** in `web/src/env.ts` (Platform), a boolean parsed from a string (`z.stringbool()`), **default `false`**. This is the hard gate. While it is `false`, MCP is unavailable: `/api/mcp` returns 404, the in-app switch and the token pages are not shown, and nothing in the UI can enable it. It is read at boot, so changing it takes a restart.
+2. **Org setting `mcpEnabled`**, **default `false`**, persisted in the database. When the env gate is on, an HR admin turns MCP on or off in-app (`McpAccessService.setMcpEnabled`). Every change is audit-logged (actor, old and new value) through #29, in the same transaction as the change. The setting has no effect while the env gate is off.
+
+MCP is **active** only when both are on (`McpStatus.active`). `/api/mcp` reads the setting on every request (one indexed single-row read, like the session read in ADR-0004), so switching it off in-app takes effect on the next request without a restart. That is the operational kill switch; env plus restart is the hard one.
+
+| | env off | env on, setting off | env on, setting on |
+|---|---|---|---|
+| `/api/mcp` | 404 | 404 | serves |
+| In-app switch (HR) | hidden | shown, off | shown, on |
+| Create token | hidden | `FORBIDDEN`, form hidden | allowed |
+| List / revoke tokens (own; HR: all) | hidden | allowed | allowed |
+
+**Turning MCP off, at either level, does not revoke tokens.** When it is turned back on, every token that is not revoked and not expired works again. The expiry clock keeps running while MCP is off. To cut tokens off permanently, revoke them (HR can revoke any user's, section 3), or terminate or reset the user.
 
 ### 3. Personal access tokens
 
@@ -44,10 +51,10 @@ Types: `web/src/contracts/mcp.ts` (`AccessTokenApi`, `AccessTokenSummary`, `McpT
 | Format | `hrm_pat_<id>_<secret>`. `<id>` is 8 random lower-case base32 characters, public and shown in the UI. `<secret>` is 32 random bytes (`crypto.randomBytes`), base64url. The fixed `hrm_pat_` prefix lets secret scanners (GitHub custom patterns, gitleaks) find leaked tokens. |
 | Storage | Only `SHA-256(full token)` is stored, in a unique column. A fast hash is correct here: the secret has 256 bits of entropy, so there is nothing to brute-force, and lookup needs an indexed exact match. Comparison of the hash is by DB equality; the `<id>` is a display handle and is never trusted alone. |
 | Shown once | `createAccessToken` returns the secret once (`CreatedAccessToken.secret`). It is never stored in plain text and never logged (ADR-0006 rule 6 now names bearer tokens too). |
-| Expiry | Required. Choices 7, 30 or **90 (default and maximum)** days (`ACCESS_TOKEN_EXPIRY_DAYS`). No non-expiring tokens. Longer options are an owner decision (open question 2). |
+| Expiry | Required. Choices 7, 30 or **90 (default and maximum)** days (`ACCESS_TOKEN_EXPIRY_DAYS`). No longer options and no non-expiring tokens (owner decision). |
 | Scopes | Exactly one access scope, `read` or `read_write` (which includes `read`), plus an optional `pii`. The UI defaults to `read` without `pii`; choosing `read_write` or `pii` shows a warning (section 7). |
 | Limits | At most 10 active (unrevoked, unexpired) tokens per user (`MAX_ACTIVE_ACCESS_TOKENS`); creating an eleventh is `CONFLICT` "You already have 10 active tokens. Revoke one first." The list shows active tokens plus revoked/expired ones from the last 90 days, so it stays short and needs no pagination. Name 1–100 characters. |
-| Ownership | A user creates, lists and revokes only their own tokens (whether HR admins may also see or revoke other users' tokens is an owner decision, open question 3), through server actions written with `defineAction({ role: "ANY" })`. Token creation is not an MCP tool. |
+| Ownership | Every user creates, lists and revokes their own tokens. **HR admins can also list every user's tokens and revoke any of them** (owner decision): `AdminAccessTokenSummary` shows name, owner, scopes, created, last used and expiry, never the secret or hash. An HR revocation of someone else's token is audit-logged. All of this goes through `McpAccessService` and server actions written with `defineAction` (`role: "ANY"` for own tokens, `Role.HR_ADMIN` for the admin list, admin revoke and the switch). Token creation is not an MCP tool, and nobody creates tokens for another user. |
 | Revocation | `revokeAccessToken` sets `revokedAt` (idempotent). Rows are kept for the audit trail. |
 | Termination | `AccountAdminApi.disableLogin` also calls `revokeAllAccessTokens(tx, userId)` in the same transaction. Resolution additionally rejects disabled users and TERMINATED employees, so a missed revoke still fails closed. |
 | Password reset by HR | `issueTemporaryPassword` revokes all of that user's tokens in the same transaction (a reset is often a compromise response). A voluntary `changePassword` keeps them. |
@@ -55,7 +62,7 @@ Types: `web/src/contracts/mcp.ts` (`AccessTokenApi`, `AccessTokenSummary`, `McpT
 | Role | Not stored on the token. The role comes from the user row on every request, so a role change applies immediately. |
 | `lastUsedAt` | Updated at most once per 5 minutes per token, outside the request's critical path; shown in the UI. |
 
-**Data (one migration):** model `AccessToken` → table `access_tokens`: `id` (text, the public 8-character id, PK), `userId` (FK → `users.id`, `onDelete: Restrict`, like every other FK to a user we keep for audit), `name`, `tokenHash` (unique), `scopes` (`text[]` constrained by a CHECK to exactly one of `read`/`read_write` plus optional `pii`), `createdAt`, `expiresAt`, `lastUsedAt?`, `revokedAt?`, all timestamps `timestamptz(3)`. Index on `(userId, revokedAt)`. This is an auth table: only `web/src/auth` writes it (ADR-0004 rule 10).
+**Data (one migration, two tables):** model `OrgSettings` → table `org_settings`, a single row (`id` fixed to 1 by a CHECK) with `mcpEnabled boolean default false`, `updatedAt`, `updatedBy` (FK → `users.id`); seeded by the migration. Model `AccessToken` → table `access_tokens`: `id` (text, the public 8-character id, PK), `userId` (FK → `users.id`, `onDelete: Restrict`, like every other FK to a user we keep for audit), `name`, `tokenHash` (unique), `scopes` (`text[]` constrained by a CHECK to exactly one of `read`/`read_write` plus optional `pii`), `createdAt`, `expiresAt`, `lastUsedAt?`, `revokedAt?`, all timestamps `timestamptz(3)`. Index on `(userId, revokedAt)`. This is an auth table: only `web/src/auth` writes it (ADR-0004 rule 10).
 
 ### 4. Bearer resolution in the auth seam
 
@@ -72,13 +79,13 @@ Security implements `AccessTokenApi` in `web/src/auth/access-tokens.ts` and expo
 
 **Cookie and bearer paths do not mix.** `/api/mcp` never calls `getSession()` and ignores cookies entirely; a request with a valid cookie and no bearer token is `UNAUTHENTICATED`. Cookie-authenticated code (pages, server actions) never accepts a bearer token. This keeps `/api/mcp` free of ambient authority, so CSRF does not apply, and keeps a leaked token from opening the UI.
 
-**Relation to the ADR-0004 allowlist.** The allowlist governs Better Auth's handler at `/api/auth/[...all]`, and it is unchanged: no Better Auth endpoint is added, and we do not use Better Auth's API-key or MCP plugins (they would add HTTP endpoints and write auth tables outside `AccessTokenApi`). `/api/mcp` is our own route with its own fixed surface: one path, `POST` only, behind the flag. The proxy already skips its login and password-change redirects for `/api/*` (`web/src/proxy.ts`), and stays optimistic only; it is not involved in MCP auth.
+**Relation to the ADR-0004 allowlist.** The allowlist governs Better Auth's handler at `/api/auth/[...all]`, and it is unchanged: no Better Auth endpoint is added, and we do not use Better Auth's API-key or MCP plugins (they would add HTTP endpoints and write auth tables outside `AccessTokenApi`). `/api/mcp` is our own route with its own fixed surface: one path, `POST` only, behind the two-level switch (section 2). The proxy already skips its login and password-change redirects for `/api/*` (`web/src/proxy.ts`), and stays optimistic only; it is not involved in MCP auth.
 
 **What the assistant sees when it can't get in.** These are HTTP responses, returned before the SDK sees the request. Bodies are `McpHttpError` (`{ error, error_description }`, texts in `MCP_HTTP_ERRORS`):
 
 | Case | Status | Body |
 |---|---|---|
-| MCP disabled | 404 | plain `Not Found`, same as an unknown route (no hint that MCP exists) |
+| MCP not active (env gate off, or switched off in-app) | 404 | plain `Not Found`, same as an unknown route (no hint that MCP exists) |
 | No token, malformed, unknown, expired, revoked, or user disabled/terminated | 401, `WWW-Authenticate: Bearer error="invalid_token"` | `invalid_token`: "The access token is missing, invalid, expired or revoked." One message for all cases, so a caller can't probe which applies. The user sees the real state (expired/revoked) in the token UI. |
 | `mustChangePassword` set | 403 | `password_change_required`: "Sign in to the HR system and change your password to continue." |
 | `Origin` present and not our own origin (Streamable HTTP's DNS-rebinding guidance) | 403 | `forbidden_origin` |
@@ -155,7 +162,7 @@ Departments and positions are HR-only because `orgService` enforces HR_ADMIN tod
 - It goes through the audit log from #29 (append-only). #29 currently scopes out read logging; MCP needs a "tool call" entry kind without before/after values. That is an addition to #29's model, agreed with Data before Backend ships (open question 1).
 - Read tools fail closed: if the audit write fails, the call returns `INTERNAL` and no data.
 - Write tools: the domain change is already audited inside the service transaction by #29. The MCP entry is written after the service returns; if that write fails it is logged as an error and the result is still returned, because the change has committed. #29 entries should record that they came via MCP (open question 1).
-- **Write tools do not ship before #29 merges.** Backend lands read tools first and write tools in a separate PR that depends on #29.
+- **Write tools do not ship before #29 merges.** Backend lands read tools first and write tools in a separate PR that depends on #29. Because every call and every switch change is audited, nobody can switch MCP on in-app before #29 is in either: read tools can be built and tested before it, not used.
 
 ### 9. Rate limiting
 
@@ -182,7 +189,7 @@ Text in our data is written by other people and can contain instructions aimed a
 
 | Threat | Mitigation | Residual risk |
 |---|---|---|
-| **Token leak** (pasted in a repo, client config synced, logs) | Hashed at rest; shown once; `hrm_pat_` prefix for secret scanning; mandatory expiry (default 90 days); per-token revocation; revoked on termination and on HR password reset; never in URLs or logs; `lastUsedAt` and the audit log show use; rate limits; read-only and no-PII defaults. | A leaked `read_write` + `pii` HR token exposes all employees and can decide leave until revoked or expired. No IP binding in v1. |
+| **Token leak** (pasted in a repo, client config synced, logs) | Hashed at rest; shown once; `hrm_pat_` prefix for secret scanning; mandatory expiry (default 90 days); per-token revocation by the owner or any HR admin; in-app switch-off for everyone at once; revoked on termination and on HR password reset; never in URLs or logs; `lastUsedAt` and the audit log show use; rate limits; read-only and no-PII defaults. | A leaked `read_write` + `pii` HR token exposes all employees and can decide leave until revoked or expired. No IP binding in v1. |
 | **Injection-driven writes** | Section 10. Writes are scoped, single-record and server-validated; self-decision rule unchanged; rate-limited; audited. | A user who grants `read_write` and lets the assistant act unattended can be tricked into an approve or reject of a pending request they could have decided themselves. Same reach as a mis-click in the UI, recorded in the audit log. |
 | **Data egress to the assistant vendor** | Off by default; PII withheld unless the `pii` scope is granted with acknowledgement; no bulk export tool; only listed fields leave. Enabling MCP is the operator's decision, and they need a data-processing agreement with the vendors their users pick. | Names, emails, departments, leave reasons (which can reveal health information) and notices are sent to the vendor for any enabled user. |
 | **Privilege escalation via MCP** | Same services, same checks; policy table from the contract; registration and call-time role checks; QA matrix. | None beyond the UI's. |
@@ -199,11 +206,11 @@ Each lane works in its own branch; the PR order below follows the dependencies.
 | 1 | Data | `AccessToken` model and its one migration; `docs/data/schema-decisions.md` entry | 0 |
 | 1 | Platform | `MCP_ENABLED` in `env.ts` (default false); add `@modelcontextprotocol/sdk` at an exact version; lint rules (SDK import only in `server/mcp/`, tool-file export form) | 0 |
 | 2 | Security | `AccessTokenApi` (create/list/revoke/revoke-all/authenticate/require), seam export, revoke in `disableLogin` and `issueTemporaryPassword`, bearer failure limiter and per-token limiter, unit and integration tests | 1 (Data) |
-| 3 | Backend | `defineTool`, `toMcpEmployee`, `lib/validation/mcp.ts`, route and per-request server, **read tools**; server actions for token management (`server/actions/access-tokens.ts`, `role: "ANY"`) | 1 (Platform), 2 |
-| 3 | Frontend | Token management page under the user's account settings: list (name, prefix, scopes, created, expires, last used, revoked), create with one-time secret screen (reuse the credentials-screen pattern), revoke with confirmation, PII and vendor warnings; hidden when the flag is off | 0 (build against contracts), 3 Backend actions to wire up |
-| 4 | QA | MCP authorization matrix in `web/tests/authz/`: every tool in `MCP_TOOL_NAMES` × {no token, malformed, expired, revoked, terminated user, `mustChangePassword`, EMPLOYEE `read`, EMPLOYEE `read_write`, HR `read`, HR `read_write`, HR `read`+`pii`} → expected outcome, plus PII-absence and flag-off 404 checks. Fails if a tool has no row. | 3 |
+| 3 | Backend | `defineTool`, `toMcpEmployee`, `lib/validation/mcp.ts`, route and per-request server, **read tools**; `McpAccessService` (status, in-app switch, own and admin token operations) and its server actions (`server/actions/mcp.ts`) | 1 (Platform), 2 |
+| 3 | Frontend | Token management page under the user's account settings: list (name, prefix, scopes, created, expires, last used, revoked), create with one-time secret screen (reuse the credentials-screen pattern), revoke with confirmation, PII and vendor warnings. HR admin: the MCP on/off switch and an all-users token list with revoke. Everything hidden while the env gate is off; create hidden while switched off in-app | 0 (build against contracts), 3 Backend actions to wire up |
+| 4 | QA | MCP authorization matrix in `web/tests/authz/`: every tool in `MCP_TOOL_NAMES` × {no token, malformed, expired, revoked, terminated user, `mustChangePassword`, EMPLOYEE `read`, EMPLOYEE `read_write`, HR `read`, HR `read_write`, HR `read`+`pii`} → expected outcome, plus PII-absence and switch-off 404 checks (env off; env on and setting off). `McpAccessService` actions join the existing action matrix (switch and admin token list/revoke HR-only). Fails if a tool has no row. | 3 |
 | 5 | Backend | **Write tools** `request_leave`, `decide_leave` (and matrix rows from QA) | #29 merged, 4 |
-| 6 | Platform | `web/README.md` section: enabling the flag, creating a token, client config, kill switch; CI runs the matrix | 3 |
+| 6 | Platform | `web/README.md` section: the env gate and the in-app switch, creating a token, client config, kill switch; CI runs the matrix | 3 |
 
 ### 13. Connecting clients
 
@@ -223,8 +230,5 @@ v1 documents only clients that speak **Streamable HTTP natively and let the user
 ## Open questions
 
 1. **Audit log (#29):** add a tool-call entry kind without before/after values, and a way for domain entries (e.g. a leave decision) to record that they came via MCP and which token. Data and Backend agree the shape before step 3.
-2. **Owner decision: expiry beyond 90 days.** v1 caps at 90. Adding 180/365 is a contract constant change.
-3. **Owner decision: HR admin view of others' tokens.** Whether HR admins can see and/or revoke other users' tokens (incident response beyond termination and password reset). v1: own tokens only.
-4. **Owner decision: in-app toggle.** Whether there is an in-app MCP on/off setting besides `MCP_ENABLED`, and which wins. v1: env only.
-5. **Leave `reason` as sensitive data:** sick-leave reasons can reveal health information. Should `reason` also be withheld without `pii`? v1 returns it, as the brief lists only the four employee fields.
-6. **Security review** of any stdio bridge before it is named for Claude Desktop (section 13).
+2. **Leave `reason` as sensitive data:** sick-leave reasons can reveal health information. Should `reason` also be withheld without `pii`? v1 returns it, as the brief lists only the four employee fields.
+3. **Security review** of any stdio bridge before it is named for Claude Desktop (section 13).
