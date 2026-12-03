@@ -73,6 +73,30 @@ enum NoticeType {
   @@map("notice_type")
 }
 
+enum AuditAction {
+  CREATE
+  UPDATE
+  TERMINATE
+  DECIDE
+
+  @@map("audit_action")
+}
+
+enum AuditSource {
+  WEB
+  MCP
+
+  @@map("audit_source")
+}
+
+enum AuditTargetType {
+  EMPLOYEE
+  ACCOUNT
+  LEAVE_REQUEST
+
+  @@map("audit_target_type")
+}
+
 model Department {
   id        Int        @id @default(autoincrement())
   name      String
@@ -211,6 +235,7 @@ model User {
   sessions       Session[]
   accounts       Account[]
   leaveDecisions LeaveRequest[] @relation("LeaveDecider")
+  auditEntries   AuditLog[]     @relation("AuditActor")
 
   @@index([role])
   @@map("users")
@@ -265,4 +290,25 @@ model Verification {
 
   @@index([identifier])
   @@map("verifications")
+}
+
+// Append-only: a trigger in migrations/*_audit_log rejects UPDATE and DELETE.
+model AuditLog {
+  id          Int             @id @default(autoincrement())
+  // NULL means the system (the create-admin CLI), not a signed-in user.
+  actorUserId String?         @map("actor_user_id")
+  actor       User?           @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  action      AuditAction
+  source      AuditSource     @default(WEB)
+  targetType  AuditTargetType @map("target_type")
+  targetId    String          @map("target_id")
+  // { "<field>": { "before": <value>, "after": <value> } } for changed fields only.
+  changes     Json
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([targetType, targetId])
+  @@index([actorUserId])
+  @@map("audit_logs")
 }

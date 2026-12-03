@@ -1,4 +1,4 @@
-import type { ActionResult, EmployeeId, UserId } from "./common";
+import type { ActionResult, Actor, EmployeeId, UserId } from "./common";
 
 export const Role = {
   HR_ADMIN: "HR_ADMIN",
@@ -65,20 +65,31 @@ export interface AuthUserAdditionalFields {
   emailIsPlaceholder: boolean;
 }
 
+/**
+ * Every method writes its audit entry through `tx`. `actor` is who made the
+ * change; null means the system (the create-admin CLI).
+ */
 export interface AccountAdminApi {
   createLoginAccount<Tx>(
     tx: Tx,
+    actor: Actor | null,
     input: CreateLoginAccountInput,
   ): Promise<{ userId: UserId; credentials: IssuedCredentials }>;
 
   issueTemporaryPassword<Tx>(
     tx: Tx,
+    actor: Actor | null,
     userId: UserId,
   ): Promise<IssuedCredentials>;
 
-  disableLogin<Tx>(tx: Tx, userId: UserId): Promise<void>;
+  disableLogin<Tx>(tx: Tx, actor: Actor | null, userId: UserId): Promise<void>;
 
-  updateDisplayName<Tx>(tx: Tx, userId: UserId, name: string): Promise<void>;
+  updateDisplayName<Tx>(
+    tx: Tx,
+    actor: Actor | null,
+    userId: UserId,
+    name: string,
+  ): Promise<void>;
 }
 
 export interface SignInInput {

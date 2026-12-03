@@ -1,0 +1,88 @@
+import "server-only";
+
+import type {
+  AuditAction,
+  AuditSource,
+  AuditTargetType,
+  AuditValue,
+} from "@/contracts/audit";
+import type { Actor } from "@/contracts/common";
+import type { Tx } from "../db";
+
+/** Shown instead of a secret (password hash) that changed. */
+export const AUDIT_SECRET_BEFORE = "[redacted]";
+export const AUDIT_SECRET_AFTER = "[redacted, changed]";
+
+export type AuditSnapshot = Readonly<
+  Record<string, AuditValue | Date | undefined>
+>;
+
+export type StoredAuditChanges = Record<
+  string,
+  { before: AuditValue; after: AuditValue }
+>;
+
+export interface AuditEvent {
+  /** Who made the change; null for the system (e.g. the create-admin CLI). */
+  actor: Pick<Actor, "userId" | "source"> | null;
+  action: AuditAction;
+  /** Defaults to the actor's source, then WEB. */
+  source?: AuditSource;
+  target: { type: AuditTargetType; id: string | number };
+  /** The record before the change; null for a create. */
+  before: AuditSnapshot | null;
+  /** The record after the change. */
+  after: AuditSnapshot | null;
+}
+
+function normalise(v: AuditValue | Date | undefined): AuditValue {
+  if (v === undefined) return null;
+  if (v instanceof Date) return v.toISOString();
+  return v;
+}
+
+/** Fields whose value differs between the two snapshots. */
+export function diffSnapshots(
+  before: AuditSnapshot | null,
+  after: AuditSnapshot | null,
+): StoredAuditChanges {
+  const changes: StoredAuditChanges = {};
+  const keys = new Set([
+    ...Object.keys(before ?? {}),
+    ...Object.keys(after ?? {}),
+  ]);
+  for (const field of keys) {
+    const b = normalise(before?.[field]);
+    const a = normalise(after?.[field]);
+    if (b !== a) changes[field] = { before: b, after: a };
+  }
+  return changes;
+}
+
+/**
+ * Writes one audit entry through `tx`, so it commits or rolls back with the
+ * change it describes. Call it inside the same transaction as the write.
+ * An UPDATE that changed no field is not a change and writes nothing.
+ * Returns whether an entry was written.
+ */
+export async function recordAudit(
+  tx: Pick<Tx, "auditLog">,
+  event: AuditEvent,
+): Promise<boolean> {
+  const changes = diffSnapshots(event.before, event.after);
+  if (event.action === "UPDATE" && Object.keys(changes).length === 0) {
+    return false;
+  }
+  await tx.auditLog.create({
+    data: {
+      actorUserId: event.actor?.userId ?? null,
+      action: event.action,
+      source: event.source ?? event.actor?.source ?? "WEB",
+      targetType: event.target.type,
+      targetId: String(event.target.id),
+      changes,
+    },
+    select: { id: true },
+  });
+  return true;
+}

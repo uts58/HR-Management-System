@@ -82,6 +82,7 @@ web port (`ports: !reset []`) and derives `BETTER_AUTH_URL` from `APP_DOMAIN`.
   to `WEB_DB_PASS` on every run and revokes `CONNECT` from `PUBLIC` on
   `hr_web`. `db-init` is the only service that uses superuser credentials.
 - The app launches with an empty `hr_web`.
+- Revoke `UPDATE`, `DELETE` and `TRUNCATE` on `audit_logs` from `hr_web_app` (or use a separate owner role) so the audit log stays append-only; see [schema decisions §7](../data/schema-decisions.md#7-audit-log-audit_logs-roadmap-b3).
 
 **App containers:**
 

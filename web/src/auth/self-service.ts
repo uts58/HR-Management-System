@@ -3,6 +3,11 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import type { ChangePasswordInput } from "@/contracts";
+import {
+  AUDIT_SECRET_AFTER,
+  AUDIT_SECRET_BEFORE,
+  recordAudit,
+} from "@/server/audit/record";
 import { getAuth } from "./config";
 import { prisma } from "./db";
 import { AuthServiceError } from "./errors";
@@ -73,9 +78,20 @@ export async function changePasswordForSession(
       data: { password: newHash },
     });
     if (count !== 1) return false;
+    const before = await tx.user.findUniqueOrThrow({
+      where: { id: user.userId },
+      select: { mustChangePassword: true },
+    });
     await tx.user.update({
       where: { id: user.userId },
       data: { mustChangePassword: false },
+    });
+    await recordAudit(tx, {
+      actor: { userId: user.userId },
+      action: "UPDATE",
+      target: { type: "ACCOUNT", id: user.userId },
+      before: { ...before, password: AUDIT_SECRET_BEFORE },
+      after: { mustChangePassword: false, password: AUDIT_SECRET_AFTER },
     });
     await tx.session.deleteMany({
       where: { userId: user.userId, id: { not: current.sessionId } },

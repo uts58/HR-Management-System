@@ -8,7 +8,9 @@ import {
 } from "../account-admin-seam";
 import { db } from "../db";
 import { conflictError } from "../errors-core";
+import { recordAudit } from "../audit/record";
 import { fullName, lockHrAdminSet } from "../shared";
+import { employeeAuditSelect, employeeSnapshot } from "./audit";
 
 export interface CreateHrAdminInput {
   username: string;
@@ -56,16 +58,23 @@ export async function createHrAdmin(
 
     const employee = await tx.employee.create({
       data: { firstName, lastName, email, employmentStatus: "ACTIVE" },
-      select: { id: true },
+      select: { id: true, ...employeeAuditSelect },
     });
-    const { userId } = await accounts.createLoginAccount(tx, {
+    await recordAudit(tx, {
+      actor: null,
+      action: "CREATE",
+      target: { type: "EMPLOYEE", id: employee.id },
+      before: null,
+      after: employeeSnapshot(employee),
+    });
+    const { userId } = await accounts.createLoginAccount(tx, null, {
       employeeId: employee.id,
       username,
       displayName: fullName({ firstName, lastName }),
       email,
       role: Role.HR_ADMIN,
     });
-    await setPassword(tx, userId, input.password);
+    await setPassword(tx, null, userId, input.password);
     return { created: true, username, employeeId: employee.id };
   });
 }

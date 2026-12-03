@@ -1,3 +1,4 @@
+import type { AuditSource } from "./audit";
 import type { Role } from "./auth";
 
 export type EmployeeId = number;
@@ -46,6 +47,8 @@ export interface Actor {
   userId: UserId;
   employeeId: EmployeeId | null;
   role: Role;
+  /** Channel the request came through, recorded on audit entries. Defaults to WEB. */
+  source?: AuditSource;
 }
 
 export interface Option<TId extends string | number = number> {

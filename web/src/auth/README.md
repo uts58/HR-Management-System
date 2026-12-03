@@ -109,34 +109,36 @@ import { accountAdmin } from "@/auth";
 
 await prisma.$transaction(async (tx) => {
   const employee = await tx.employee.create({ ... });
-  const { userId, credentials } = await accountAdmin.createLoginAccount(tx, {
+  const { userId, credentials } = await accountAdmin.createLoginAccount(tx, actor, {
     employeeId: employee.id, username, displayName, email, role,
   });
   return { employee, credentials }; // show credentials.temporaryPassword ONCE
 });
 ```
 
-- `createLoginAccount(tx, input)`: username lower-cased and checked against
+- `createLoginAccount(tx, actor, input)`: username lower-cased and checked against
   `USERNAME_PATTERN`; taken → `ServiceError`-shaped `CONFLICT` (field
   `username`). Email: the given one (lower-cased) if valid and not used by
   another user, else `<username>@users.invalid` with
   `emailIsPlaceholder = true`. 16-character temporary password, argon2id,
   `mustChangePassword = true`.
-- `issueTemporaryPassword(tx, userId)`: new temporary password,
+- `issueTemporaryPassword(tx, actor, userId)`: new temporary password,
   `mustChangePassword = true`, all sessions deleted. `NOT_FOUND` for an
   unknown user or a missing credential row.
-- `disableLogin(tx, userId)`: sets `disabledAt` (keeps an earlier value) and
+- `disableLogin(tx, actor, userId)`: sets `disabledAt` (keeps an earlier value) and
   deletes all sessions. `NOT_FOUND` for an unknown user.
-- `updateDisplayName(tx, userId, name)`: sets `user.name` (header/menu
+- `updateDisplayName(tx, actor, userId, name)`: sets `user.name` (header/menu
   name) when HR renames an employee; never changes the username. The name
   is trimmed (inner whitespace collapsed), required, max 200 characters, no
   control characters (`VALIDATION`, field `name`). `NOT_FOUND` for an
   unknown user.
 
-All of them write with the caller's `tx`, so they roll back with it. Never log
+All of them write with the caller's `tx`, so they roll back with it, and each
+writes one audit entry (`actor` = who made the change, null for the system)
+through the same `tx`. Never log
 `temporaryPassword`.
 
-`setInitialPassword(tx, userId, password)` (not part of `AccountAdminApi`) is
+`setInitialPassword(tx, actor, userId, password)` (not part of `AccountAdminApi`) is
 used only by `npm run create-admin`: it checks the password policy, writes an
 argon2id hash and clears `mustChangePassword`.
 

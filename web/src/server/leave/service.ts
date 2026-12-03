@@ -19,6 +19,7 @@ import {
   decideLeaveRequestSchema,
 } from "@/lib/validation/leave";
 import { db } from "../db";
+import { recordLeaveDecision } from "./audit";
 import { conflictError, forbiddenError, notFoundError } from "../errors";
 import {
   assertRole,
@@ -180,16 +181,24 @@ export const leaveService: LeaveService = {
           throw forbiddenError(SELF_DECISION_MESSAGE);
         }
       }
+      const decidedAt = new Date();
       const { count } = await tx.leaveRequest.updateMany({
         where: { id, status: "PENDING" },
         data: {
           status: decision,
-          decidedAt: new Date(),
+          decidedAt,
           decidedById: actor.userId,
           seenByEmployee: false,
           selfApproved: own,
         },
       });
+      if (count === 1) {
+        await recordLeaveDecision(tx, actor, id, {
+          status: decision,
+          decidedAt,
+          selfApproved: own,
+        });
+      }
       const row = await tx.leaveRequest.findUnique({
         where: { id },
         select: leaveSelect,

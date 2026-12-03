@@ -4,11 +4,18 @@ import { randomUUID } from "node:crypto";
 import {
   USERNAME_PATTERN,
   type AccountAdminApi,
+  type Actor,
   type CreateLoginAccountInput,
   type IssuedCredentials,
   type UserId,
 } from "@/contracts";
 import { Prisma } from "@/generated/prisma/client";
+import {
+  AUDIT_SECRET_AFTER,
+  AUDIT_SECRET_BEFORE,
+  recordAudit,
+  type AuditSnapshot,
+} from "@/server/audit/record";
 import type { TxClient } from "./db";
 import { AuthServiceError } from "./errors";
 import {
@@ -23,6 +30,30 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function asTx(tx: unknown): TxClient {
   return tx as TxClient;
+}
+
+const accountAuditSelect = {
+  username: true,
+  name: true,
+  email: true,
+  role: true,
+  employeeId: true,
+  mustChangePassword: true,
+  disabledAt: true,
+} as const satisfies Prisma.UserSelect;
+
+function accountSnapshot(
+  tx: TxClient,
+  userId: UserId,
+): Promise<AuditSnapshot | null> {
+  return tx.user.findUnique({
+    where: { id: userId },
+    select: accountAuditSelect,
+  });
+}
+
+function accountTarget(userId: UserId) {
+  return { type: "ACCOUNT", id: userId } as const;
 }
 
 function normaliseUsername(raw: string): string {
@@ -62,6 +93,7 @@ async function chooseEmail(
 
 async function createLoginAccount<Tx>(
   txArg: Tx,
+  actor: Actor | null,
   input: CreateLoginAccountInput,
 ): Promise<{ userId: UserId; credentials: IssuedCredentials }> {
   const tx = asTx(txArg);
@@ -121,12 +153,20 @@ async function createLoginAccount<Tx>(
       password: passwordHash,
     },
   });
+  await recordAudit(tx, {
+    actor,
+    action: "CREATE",
+    target: accountTarget(userId),
+    before: null,
+    after: await accountSnapshot(tx, userId),
+  });
 
   return { userId, credentials: { username, temporaryPassword } };
 }
 
 async function issueTemporaryPassword<Tx>(
   txArg: Tx,
+  actor: Actor | null,
   userId: UserId,
 ): Promise<IssuedCredentials> {
   const tx = asTx(txArg);
@@ -136,6 +176,7 @@ async function issueTemporaryPassword<Tx>(
   });
   if (!user)
     throw new AuthServiceError("NOT_FOUND", "Login account not found.");
+  const before = await accountSnapshot(tx, userId);
 
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
@@ -156,22 +197,42 @@ async function issueTemporaryPassword<Tx>(
     data: { mustChangePassword: true },
   });
   await tx.session.deleteMany({ where: { userId } });
+  await recordAudit(tx, {
+    actor,
+    action: "UPDATE",
+    target: accountTarget(userId),
+    before: { ...before, password: AUDIT_SECRET_BEFORE },
+    after: {
+      ...(await accountSnapshot(tx, userId)),
+      password: AUDIT_SECRET_AFTER,
+    },
+  });
 
   return { username: user.username, temporaryPassword };
 }
 
-async function disableLogin<Tx>(txArg: Tx, userId: UserId): Promise<void> {
+async function disableLogin<Tx>(
+  txArg: Tx,
+  actor: Actor | null,
+  userId: UserId,
+): Promise<void> {
   const tx = asTx(txArg);
-  const user = await tx.user.findUnique({
-    where: { id: userId },
-    select: { id: true },
-  });
-  if (!user)
+  const before = await accountSnapshot(tx, userId);
+  if (!before)
     throw new AuthServiceError("NOT_FOUND", "Login account not found.");
-  await tx.user.updateMany({
+  const { count } = await tx.user.updateMany({
     where: { id: userId, disabledAt: null },
     data: { disabledAt: new Date() },
   });
+  if (count === 1) {
+    await recordAudit(tx, {
+      actor,
+      action: "TERMINATE",
+      target: accountTarget(userId),
+      before,
+      after: await accountSnapshot(tx, userId),
+    });
+  }
   await tx.session.deleteMany({ where: { userId } });
 }
 
@@ -200,11 +261,19 @@ export function normaliseDisplayName(name: unknown): string {
 
 async function updateDisplayName<Tx>(
   txArg: Tx,
+  actor: Actor | null,
   userId: UserId,
   name: string,
 ): Promise<void> {
   const tx = asTx(txArg);
   const displayName = normaliseDisplayName(name);
+  const before = await tx.user.findUnique({
+    where: { id: userId },
+    select: { name: true },
+  });
+  if (!before) {
+    throw new AuthServiceError("NOT_FOUND", "Login account not found.");
+  }
   const { count } = await tx.user.updateMany({
     where: { id: userId },
     data: { name: displayName },
@@ -212,17 +281,25 @@ async function updateDisplayName<Tx>(
   if (count === 0) {
     throw new AuthServiceError("NOT_FOUND", "Login account not found.");
   }
+  await recordAudit(tx, {
+    actor,
+    action: "UPDATE",
+    target: accountTarget(userId),
+    before,
+    after: { name: displayName },
+  });
 }
 
 export async function setInitialPassword<Tx>(
   txArg: Tx,
+  actor: Actor | null,
   userId: UserId,
   password: string,
 ): Promise<void> {
   const tx = asTx(txArg);
   const user = await tx.user.findUnique({
     where: { id: userId },
-    select: { username: true },
+    select: { username: true, mustChangePassword: true },
   });
   if (!user)
     throw new AuthServiceError("NOT_FOUND", "Login account not found.");
@@ -248,6 +325,16 @@ export async function setInitialPassword<Tx>(
   await tx.user.update({
     where: { id: userId },
     data: { mustChangePassword: false },
+  });
+  await recordAudit(tx, {
+    actor,
+    action: "UPDATE",
+    target: accountTarget(userId),
+    before: {
+      mustChangePassword: user.mustChangePassword,
+      password: AUDIT_SECRET_BEFORE,
+    },
+    after: { mustChangePassword: false, password: AUDIT_SECRET_AFTER },
   });
 }
 
