@@ -303,8 +303,8 @@ describe("auditService", () => {
     expect(await list({ from: today, to: today })).toHaveLength(5);
     expect(await list({ to: "2000-01-01" })).toEqual([]);
     expect(
-      (await rejection(list({ from: "2026-02-02", to: "2026-02-01" }))).code,
-    ).toBe("VALIDATION");
+      (await rejection(list({ from: "2026-02-02", to: "2026-02-01" }))).name,
+    ).toBe("ZodError");
   });
 
   it("actor options list users who made changes", async () => {
