@@ -355,7 +355,7 @@ describe("fromTokenSession", () => {
       tokenId: "abcd1234",
       grant: READ,
     });
-    expect(actor).toEqual({ ...emp, source: "MCP" });
+    expect(actor).toEqual({ ...emp, source: "MCP", tokenId: "abcd1234" });
     expect(context).toEqual({ tokenId: "abcd1234", grant: READ });
   });
 });

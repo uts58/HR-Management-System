@@ -139,6 +139,38 @@ export class UsernameBackoffLimiter {
   }
 }
 
+/**
+ * Fixed-window request counter (ADR-0010 section 9): the same window as
+ * LoginFailureLimiter, counting every hit instead of failures only.
+ */
+export class FixedWindowRateLimiter extends LoginFailureLimiter {
+  /** Counts one hit. Returns 0 when allowed, else the Retry-After seconds. */
+  consume(key: string): number {
+    const retryAfter = this.retryAfterSeconds(key);
+    if (retryAfter > 0) return retryAfter;
+    this.recordFailure(key);
+    return 0;
+  }
+}
+
+export const MCP_REQUEST_LIMIT = 60;
+export const MCP_WRITE_LIMIT = 10;
+export const MCP_BEARER_FAILURE_LIMIT = 20;
+export const MCP_WINDOW_MS = 60_000;
+
+/** ADR-0010 section 9, all in memory (single instance, like ADR-0004). */
+export const mcpLimiters = {
+  /** Every /api/mcp request, keyed by token id. */
+  requests: new FixedWindowRateLimiter(MCP_REQUEST_LIMIT, MCP_WINDOW_MS),
+  /** Write-tool calls, keyed by token id. */
+  writes: new FixedWindowRateLimiter(MCP_WRITE_LIMIT, MCP_WINDOW_MS),
+  /** Failed bearer authentications, keyed by client IP. */
+  bearerFailures: new LoginFailureLimiter(
+    MCP_BEARER_FAILURE_LIMIT,
+    MCP_WINDOW_MS,
+  ),
+};
+
 export const loginFailureLimiter = new LoginFailureLimiter();
 export const usernameBackoffLimiter = new UsernameBackoffLimiter();
 export const changePasswordLimiter = new LoginFailureLimiter();

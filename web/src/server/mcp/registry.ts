@@ -34,10 +34,13 @@ export function toolsFor(
   actor: Pick<Actor, "role">,
   grant: McpTokenGrant,
 ): McpTool[] {
-  return (
-    [
-      ...Object.values(MCP_READ_TOOL_DEFS),
-      ...Object.values(MCP_WRITE_TOOL_DEFS),
-    ] as McpTool[]
-  ).filter((t) => t.isAllowed(actor, grant));
+  return allTools().filter((t) => t.isAllowed(actor, grant));
+}
+
+/** Every v1 tool, for call dispatch (the tool itself re-checks role and scope). */
+export function allTools(): McpTool[] {
+  return [
+    ...Object.values(MCP_READ_TOOL_DEFS),
+    ...Object.values(MCP_WRITE_TOOL_DEFS),
+  ] as McpTool[];
 }
