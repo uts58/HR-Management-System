@@ -30,12 +30,13 @@ export const decideLeaveRequest = defineAction({
   },
 });
 
+// Deliberately no revalidation: revalidating any path from an action makes
+// Next re-render the current page in the action response, which would drop
+// the "New" badges on /leave/history moments after they appear. The only
+// other place showing the unseen count is the dynamic dashboard, which is
+// rendered fresh on the next navigation anyway.
 export const markMyLeaveDecisionsSeen = defineAction({
   role: [Role.EMPLOYEE, Role.HR_ADMIN],
   schema: noInputSchema,
-  handler: async (actor) => {
-    const changed = await leaveService.markMyLeaveDecisionsSeen(actor);
-    if (changed > 0) revalidateApp();
-    return changed;
-  },
+  handler: (actor) => leaveService.markMyLeaveDecisionsSeen(actor),
 });
