@@ -6,3 +6,4 @@ export * from "./leave";
 export * from "./notice";
 export * from "./performance";
 export * from "./audit";
+export * from "./mcp";

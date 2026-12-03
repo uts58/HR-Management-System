@@ -1,0 +1,310 @@
+import "server-only";
+
+import type { z } from "zod";
+import type { Actor } from "@/contracts/common";
+import type { EmployeeDetail, EmployeeListItem } from "@/contracts/employee";
+import type { LeaveRequest } from "@/contracts/leave";
+import {
+  MCP_AUDIT_MAX_TARGET_IDS,
+  MCP_TOOL_POLICY,
+  type AccessTokenId,
+  type McpAccessScope,
+  type McpReadToolName,
+  type McpTokenGrant,
+  type McpToolAuditEntry,
+  type McpToolError,
+  type McpToolInputs,
+  type McpToolOutputs,
+  type McpToolPolicy,
+  type McpToolResult,
+  type TokenSession,
+} from "@/contracts/mcp";
+import type { Notice } from "@/contracts/notice";
+import type { Department, Position } from "@/contracts/org";
+import { toIsoInstant } from "@/lib/dates";
+import { toActor } from "../action";
+import {
+  INTERNAL_ERROR_MESSAGE,
+  defaultErrorLogger,
+  forbiddenError,
+  toAppError,
+  type ErrorLogger,
+} from "../errors-core";
+import { writeMcpToolAudit, type McpAuditWriter } from "./audit";
+import { toMcpEmployee, toMcpLeaveRequest } from "./redact";
+
+/** Per-call data from the resolved token, handed to every handler. */
+export interface McpToolContext {
+  tokenId: AccessTokenId;
+  grant: McpTokenGrant;
+}
+
+/** Actor (source MCP) and context for a bearer-authenticated request. */
+export function fromTokenSession({ session, tokenId, grant }: TokenSession): {
+  actor: Actor;
+  context: McpToolContext;
+} {
+  return {
+    actor: { ...toActor(session), source: "MCP" },
+    context: { tokenId, grant },
+  };
+}
+
+/** What each handler returns: the service result, before output shaping. */
+export interface McpToolServiceOutputs {
+  get_my_profile: EmployeeDetail;
+  list_my_leave: LeaveRequest[];
+  list_notices: Notice[];
+  list_departments: Department[];
+  list_positions: Position[];
+  list_employees: EmployeeListItem[];
+  get_employee: EmployeeDetail;
+  list_pending_leave: LeaveRequest[];
+  list_all_leave: LeaveRequest[];
+}
+
+type TargetType = McpToolAuditEntry["targetType"];
+
+interface OutputRule<N extends McpReadToolName> {
+  targetType: TargetType;
+  shape: (
+    raw: McpToolServiceOutputs[N],
+    grant: McpTokenGrant,
+  ) => McpToolOutputs[N];
+}
+
+const list = <T>(items: T[]) => ({ items });
+
+/**
+ * Output step (ADR-0010 section 5, step 5): every employee and leave result
+ * goes through the PII redaction here, keyed by tool name, so a tool cannot
+ * return a service DTO unshaped.
+ */
+const OUTPUT_RULES: { [N in McpReadToolName]: OutputRule<N> } = {
+  get_my_profile: { targetType: "Employee", shape: toMcpEmployee },
+  get_employee: { targetType: "Employee", shape: toMcpEmployee },
+  list_my_leave: {
+    targetType: "LeaveRequest",
+    shape: (rows, grant) => list(rows.map((r) => toMcpLeaveRequest(r, grant))),
+  },
+  list_pending_leave: {
+    targetType: "LeaveRequest",
+    shape: (rows, grant) => list(rows.map((r) => toMcpLeaveRequest(r, grant))),
+  },
+  list_all_leave: {
+    targetType: "LeaveRequest",
+    shape: (rows, grant) => list(rows.map((r) => toMcpLeaveRequest(r, grant))),
+  },
+  list_notices: { targetType: "Notice", shape: list },
+  list_departments: { targetType: "Department", shape: list },
+  list_positions: { targetType: "Position", shape: list },
+  list_employees: { targetType: "Employee", shape: list },
+};
+
+type Id = number | string;
+
+function idsOf(data: unknown): Id[] {
+  if (data && typeof data === "object") {
+    if ("items" in data && Array.isArray(data.items)) {
+      return data.items.map((i: { id: Id }) => i.id);
+    }
+    if ("id" in data) return [data.id as Id];
+  }
+  return [];
+}
+
+export function scopeSatisfies(
+  have: McpAccessScope,
+  need: McpAccessScope,
+): boolean {
+  return need === "read" || have === "read_write";
+}
+
+/** Whether the token's role and scope allow the tool (registration filter). */
+export function isToolAllowed(
+  policy: McpToolPolicy,
+  actor: Pick<Actor, "role">,
+  grant: McpTokenGrant,
+): boolean {
+  return (
+    policy.roles.includes(actor.role) &&
+    scopeSatisfies(grant.access, policy.access)
+  );
+}
+
+export const READ_ONLY_TOKEN_MESSAGE = "This token is read-only.";
+
+export interface ToolDefinition<
+  N extends McpReadToolName,
+  S extends z.ZodType<McpToolInputs[N]>,
+> {
+  name: N;
+  description: string;
+  schema: S;
+  /** Calls exactly one service function with the actor; no business logic. */
+  handler: (
+    actor: Actor,
+    input: z.output<S>,
+    context: McpToolContext,
+  ) => Promise<McpToolServiceOutputs[N]>;
+  /** Target ids known from the input, recorded when the call fails. */
+  inputTargetIds?: (input: z.output<S>) => Id[];
+}
+
+export interface McpTool<N extends McpReadToolName = McpReadToolName> {
+  name: N;
+  description: string;
+  policy: McpToolPolicy;
+  annotations: { readOnlyHint: boolean };
+  schema: z.ZodType<McpToolInputs[N]>;
+  isAllowed(actor: Pick<Actor, "role">, grant: McpTokenGrant): boolean;
+  call(
+    actor: Actor,
+    args: unknown,
+    context: McpToolContext,
+  ): Promise<McpToolResult<N>>;
+}
+
+export type McpCallLogger = (entry: Record<string, unknown>) => void;
+
+const defaultCallLogger: McpCallLogger = (entry) => {
+  console.log(JSON.stringify(entry));
+};
+
+export interface DefineToolDeps {
+  audit: McpAuditWriter;
+  log?: ErrorLogger;
+  callLog?: McpCallLogger;
+  now?: () => Date;
+}
+
+export function createDefineTool({
+  audit,
+  log = defaultErrorLogger,
+  callLog = defaultCallLogger,
+  now = () => new Date(),
+}: DefineToolDeps) {
+  return function defineTool<
+    N extends McpReadToolName,
+    S extends z.ZodType<McpToolInputs[N]>,
+  >(definition: ToolDefinition<N, S>): McpTool<N> {
+    const knownPolicy: McpToolPolicy | undefined =
+      MCP_TOOL_POLICY[definition.name];
+    const knownRule = OUTPUT_RULES[definition.name] as
+      OutputRule<N> | undefined;
+    if (!knownPolicy || !knownRule) {
+      throw new Error(
+        `defineTool: unknown tool ${JSON.stringify(definition.name)}`,
+      );
+    }
+    const policy = knownPolicy;
+    const rule = knownRule;
+
+    async function call(
+      actor: Actor,
+      args: unknown,
+      context: McpToolContext,
+    ): Promise<McpToolResult<N>> {
+      const started = now().getTime();
+      const requestId = crypto.randomUUID();
+      const mcpActor: Actor = { ...actor, source: "MCP" };
+      let targetIds: Id[] = [];
+      let result: McpToolResult<N>;
+
+      try {
+        if (!policy.roles.includes(actor.role)) throw forbiddenError();
+        if (!scopeSatisfies(context.grant.access, policy.access)) {
+          throw forbiddenError(READ_ONLY_TOKEN_MESSAGE);
+        }
+        const input = await definition.schema.parseAsync(args ?? {});
+        targetIds = definition.inputTargetIds?.(input) ?? [];
+        const raw = await definition.handler(mcpActor, input, context);
+        const data = rule.shape(raw, context.grant);
+        targetIds = idsOf(data);
+        result = { ok: true, data };
+      } catch (e) {
+        const { code, message, fieldErrors } = toAppError(e, log);
+        const error: McpToolError = {
+          code,
+          message,
+          ...(fieldErrors ? { fieldErrors } : {}),
+        };
+        result = { ok: false, error };
+      }
+
+      const outcome = result.ok ? "OK" : result.error.code;
+      try {
+        await audit({
+          actorUserId: actor.userId,
+          tokenId: context.tokenId,
+          tool: definition.name,
+          outcome,
+          targetType: rule.targetType,
+          targetIds: targetIds.slice(0, MCP_AUDIT_MAX_TARGET_IDS),
+          targetIdsTruncated: targetIds.length > MCP_AUDIT_MAX_TARGET_IDS,
+          at: toIsoInstant(now()),
+        });
+      } catch (e) {
+        // Read tools fail closed: no audit entry, no data (ADR-0010 section 8).
+        log({
+          level: "error",
+          time: now().toISOString(),
+          msg: "MCP tool-call audit write failed",
+          requestId,
+          tool: definition.name,
+          error: e instanceof Error ? { name: e.name, message: e.message } : {},
+        });
+        result = {
+          ok: false,
+          error: { code: "INTERNAL", message: INTERNAL_ERROR_MESSAGE },
+        };
+      }
+
+      callLog({
+        level: "info",
+        time: now().toISOString(),
+        msg: "MCP tool call",
+        requestId,
+        userId: actor.userId,
+        tokenId: context.tokenId,
+        tool: definition.name,
+        outcome: result.ok ? "OK" : result.error.code,
+        durationMs: now().getTime() - started,
+      });
+      return result;
+    }
+
+    return {
+      name: definition.name,
+      description: definition.description,
+      policy,
+      annotations: { readOnlyHint: policy.access === "read" },
+      schema: definition.schema,
+      isAllowed: (actor, grant) => isToolAllowed(policy, actor, grant),
+      call,
+    };
+  };
+}
+
+export const defineTool = createDefineTool({
+  audit: (entry) => writeMcpToolAudit(entry),
+});
+
+/**
+ * MCP CallToolResult body (step 7): structured content plus the same data as
+ * a JSON text block; failures are `isError` results the model can read.
+ */
+export function toCallToolResult<N extends McpReadToolName>(
+  result: McpToolResult<N>,
+) {
+  if (result.ok) {
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(result.data) }],
+      structuredContent: result.data as unknown as Record<string, unknown>,
+    };
+  }
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(result.error) }],
+    isError: true as const,
+  };
+}
