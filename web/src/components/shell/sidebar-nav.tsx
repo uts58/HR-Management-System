@@ -6,17 +6,19 @@ import { cn } from "cn";
 
 import type { Role } from "@/contracts";
 
-import { NAV_BY_ROLE, isActive } from "./nav-config";
+import { isActive, navGroupsFor, type NavFeatures } from "./nav-config";
 
 export function SidebarNav({
   role,
+  features,
   onNavigate,
 }: {
   role: Role;
+  features: NavFeatures;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const groups = NAV_BY_ROLE[role];
+  const groups = navGroupsFor(role, features);
   const all = groups.flatMap((g) => g.items);
 
   return (

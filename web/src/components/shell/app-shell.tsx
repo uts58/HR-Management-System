@@ -5,18 +5,22 @@ import type { SessionUser } from "@/contracts";
 
 import { Brand } from "./brand";
 import { MobileNav } from "./mobile-nav";
+import type { NavFeatures } from "./nav-config";
 import { SidebarNav } from "./sidebar-nav";
 import { UserMenu } from "./user-menu";
 
 export function AppShell({
   user,
   restricted = false,
+  features = { mcp: false },
   signOutAction,
   headerExtra,
   children,
 }: {
   user: Pick<SessionUser, "displayName" | "username" | "role">;
   restricted?: boolean;
+  /** Feature gates that show or hide nav and menu entries. */
+  features?: NavFeatures;
   signOutAction?: () => Promise<unknown>;
   headerExtra?: ReactNode;
   children: ReactNode;
@@ -41,14 +45,14 @@ export function AppShell({
             </Link>
           </div>
           <div className="flex-1 overflow-y-auto px-2 py-4">
-            <SidebarNav role={user.role} />
+            <SidebarNav role={user.role} features={features} />
           </div>
         </aside>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-2 backdrop-blur supports-backdrop-filter:bg-background/75 sm:px-4">
-          {!restricted && <MobileNav role={user.role} />}
+          {!restricted && <MobileNav role={user.role} features={features} />}
           <div className={restricted ? "flex" : "flex md:hidden"}>
             <Brand />
           </div>
@@ -57,6 +61,7 @@ export function AppShell({
             <UserMenu
               user={user}
               restricted={restricted}
+              mcpAvailable={features.mcp}
               signOutAction={signOutAction}
             />
           </div>

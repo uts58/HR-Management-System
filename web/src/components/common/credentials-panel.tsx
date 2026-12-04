@@ -1,43 +1,10 @@
 "use client";
 
-import { CheckIcon, CopyIcon, KeyRoundIcon } from "lucide-react";
-import { useState } from "react";
+import { KeyRoundIcon } from "lucide-react";
 
 import type { IssuedCredentials } from "@/contracts";
-import { Button } from "@/components/ui/button";
 
-function CopyValue({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex flex-col gap-1">
-      <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        {label}
-      </dt>
-      <dd className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 rounded-md border bg-muted px-2.5 py-1.5 font-mono text-sm break-all select-all">
-          {value}
-        </code>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={
-            copied ? `${label} copied` : `Copy ${label.toLowerCase()}`
-          }
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(value);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            } catch {}
-          }}
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </Button>
-      </dd>
-    </div>
-  );
-}
+import { CopyValue } from "./copy-value";
 
 export function CredentialsPanel({
   credentials,

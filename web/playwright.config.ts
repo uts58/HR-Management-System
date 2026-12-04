@@ -40,6 +40,9 @@ export default defineConfig({
           PORT: port,
           HOSTNAME: origin.hostname,
           BETTER_AUTH_URL: baseURL,
+          // The AI assistant access specs need the MCP env gate (ADR-0010).
+          // Only the e2e server gets it; the app default stays off.
+          MCP_ENABLED: process.env.MCP_ENABLED ?? "true",
         },
       },
 });

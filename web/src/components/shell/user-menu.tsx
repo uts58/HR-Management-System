@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BotIcon,
   ChevronDownIcon,
   KeyRoundIcon,
   LogOutIcon,
@@ -41,10 +42,13 @@ const initials = (name: string) =>
 export function UserMenu({
   user,
   restricted = false,
+  mcpAvailable = false,
   signOutAction,
 }: {
   user: Pick<SessionUser, "displayName" | "username" | "role">;
   restricted?: boolean;
+  /** MCP env gate (ADR-0010): shows the AI assistant access item. */
+  mcpAvailable?: boolean;
   signOutAction?: () => Promise<unknown>;
 }) {
   const router = useRouter();
@@ -96,6 +100,14 @@ export function UserMenu({
                 <KeyRoundIcon aria-hidden="true" />
                 Change password
               </DropdownMenuItem>
+              {mcpAvailable && (
+                <DropdownMenuItem
+                  render={<Link href="/profile/access-tokens" />}
+                >
+                  <BotIcon aria-hidden="true" />
+                  AI assistant access
+                </DropdownMenuItem>
+              )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
           </>
