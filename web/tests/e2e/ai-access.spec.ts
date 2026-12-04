@@ -139,7 +139,25 @@ test.describe("AI assistant access", { tag: BACKEND_TAG }, () => {
     await expect(
       page.getByText(`Authorization: Bearer ${secret}`),
     ).toBeVisible();
-    await expect(page.getByText(/\/api\/mcp$/)).toBeVisible();
+    const endpoint = page.getByText(/\/api\/mcp$/);
+    await expect(endpoint).toBeVisible();
+    const url = (await endpoint.innerText()).trim();
+
+    // Claude Code tab: the documented `claude mcp add` command, filled in.
+    await expect(
+      page.getByRole("tab", { name: "Any MCP client" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "Claude Code" }).click();
+    const command = `claude mcp add --transport http hr-system ${url} --header "Authorization: Bearer ${secret}"`;
+    await expect(page.getByText(command, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Copy terminal command" }).click();
+    await expect(
+      page.getByRole("button", { name: "Terminal command copied" }),
+    ).toBeFocused();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      command,
+    );
+    await page.getByRole("tab", { name: "Any MCP client" }).click();
 
     const copy = page.getByRole("button", { name: "Copy access token" });
     await copy.click();
@@ -237,6 +255,40 @@ test.describe("AI assistant access", { tag: BACKEND_TAG }, () => {
     await expect(
       page.getByRole("link", { name: "Create token" }),
     ).toBeVisible();
+  });
+
+  test("on a phone, tokens are listed as cards instead of a table", async ({
+    as,
+  }) => {
+    const john = await as(users.john);
+    const { page } = john;
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto(TOKENS);
+
+    await expect(page.getByRole("table")).toHaveCount(0);
+    const cards = page.getByRole("list", { name: "Your access tokens" });
+    await expect(cards).toBeVisible();
+    const card = cards
+      .getByRole("listitem")
+      .filter({ hasText: "Seeded" })
+      .filter({ hasText: "Active" })
+      .first();
+    const name = (
+      await card.getByRole("heading", { level: 2 }).innerText()
+    ).trim();
+    await expect(card.getByText("Last used")).toBeVisible();
+    await expect(card.getByText("Expires")).toBeVisible();
+    const revoke = card.getByRole("button", { name: `Revoke token ${name}` });
+    await expect(revoke).toBeVisible();
+    expect((await revoke.boundingBox())!.width).toBeGreaterThan(250);
+    // The page itself doesn't scroll sideways.
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
   });
 
   test("HR admin sees everyone's tokens and revokes another user's token", async ({

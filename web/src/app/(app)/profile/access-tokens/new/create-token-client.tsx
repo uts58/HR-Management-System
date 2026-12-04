@@ -14,6 +14,7 @@ import {
   type CreatedAccessToken,
   type McpAccessScope,
 } from "@/contracts/mcp";
+import { claudeCodeCommand } from "@/components/access-tokens/client-config";
 import { accessLabel } from "@/components/access-tokens/token-status";
 import { CopyValue } from "@/components/common/copy-value";
 import { PageHeader, type Crumb } from "@/components/common/page-header";
@@ -45,6 +46,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { formatInstant } from "@/components/date-format";
 import { createAccessTokenSchema } from "@/lib/validation/access-tokens";
 import { createMyAccessToken } from "@/server/actions/mcp";
@@ -364,28 +366,49 @@ function Reveal({
             <h2 className="font-heading font-semibold">
               Connect your assistant
             </h2>
-            <p className="text-sm text-muted-foreground">
-              Use these in your assistant&apos;s settings for a remote MCP
-              server (Streamable HTTP).
-            </p>
-            <dl className="flex flex-col gap-3">
-              <CopyValue
-                label="Server URL"
-                value={endpoint}
-                copyLabel="Copy server URL"
-                onCopied={markCopied}
-              />
-              <CopyValue
-                label="Header"
-                value={`Authorization: Bearer ${secret}`}
-                copyLabel="Copy header"
-                onCopied={markCopied}
-              />
-            </dl>
-            <p className="text-sm text-muted-foreground">
-              Your assistant must support remote MCP servers over HTTP with a
-              custom Authorization header.
-            </p>
+            <Tabs defaultValue="generic">
+              <TabsList>
+                <TabsTab value="generic">Any MCP client</TabsTab>
+                <TabsTab value="claude-code">Claude Code</TabsTab>
+              </TabsList>
+              <TabsPanel value="generic">
+                <p className="text-sm text-muted-foreground">
+                  Use these in your assistant&apos;s settings for a remote MCP
+                  server (Streamable HTTP).
+                </p>
+                <dl className="flex flex-col gap-3">
+                  <CopyValue
+                    label="Server URL"
+                    value={endpoint}
+                    copyLabel="Copy server URL"
+                    onCopied={markCopied}
+                  />
+                  <CopyValue
+                    label="Header"
+                    value={`Authorization: Bearer ${secret}`}
+                    copyLabel="Copy header"
+                    onCopied={markCopied}
+                  />
+                </dl>
+                <p className="text-sm text-muted-foreground">
+                  Your assistant must support remote MCP servers over HTTP with
+                  a custom Authorization header.
+                </p>
+              </TabsPanel>
+              <TabsPanel value="claude-code">
+                <p className="text-sm text-muted-foreground">
+                  Run this in a terminal:
+                </p>
+                <dl>
+                  <CopyValue
+                    label="Terminal command"
+                    value={claudeCodeCommand(endpoint, secret)}
+                    copyLabel="Copy terminal command"
+                    onCopied={markCopied}
+                  />
+                </dl>
+              </TabsPanel>
+            </Tabs>
           </CardContent>
         </Card>
 
