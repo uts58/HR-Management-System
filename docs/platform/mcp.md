@@ -98,7 +98,7 @@ Header:      Authorization: Bearer hrm_pat_<id>_<secret>
 
 Users create the token under **My profile > AI assistant access**
 (`/profile/access-tokens`). The page shows the token once, with these values
-filled in.
+filled in, and a **Claude Code** tab with the command below ready to copy.
 
 **Claude Code** (checked against its MCP docs, 2026-12-03):
 
