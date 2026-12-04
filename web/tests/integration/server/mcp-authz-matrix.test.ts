@@ -538,23 +538,31 @@ describe("authorization matrix: tool x role x scope", () => {
             const stored = JSON.stringify(entry);
             for (const m of markers) expect(stored).not.toContain(m);
 
-            // Domain entries: only a successful decision writes one, from MCP
-            // with the same token. (applyForLeave has no domain audit entry
-            // on any path, web included.)
+            // Domain entries: only a successful write writes one (DECIDE for
+            // decide_leave, CREATE for request_leave), from MCP with the same
+            // token, before the TOOL_CALL entry.
             const domain = rows.filter((e) => e.action !== "TOOL_CALL");
-            if (allowed && tool === "decide_leave") {
+            if (
+              allowed &&
+              (tool === "decide_leave" || tool === "request_leave")
+            ) {
+              const data = result.structuredContent!;
               expect(domain).toHaveLength(1);
               expect(domain[0]).toMatchObject({
-                action: "DECIDE",
+                action: tool === "decide_leave" ? "DECIDE" : "CREATE",
                 source: "MCP",
                 actorUserId: caller(role).userId,
                 tokenId: entry.tokenId,
-                targetId: String(args.id),
+                targetType: "LEAVE_REQUEST",
+                targetId: String(data.id),
               });
               expect(domain[0]!.id < entry.id).toBe(true);
             } else {
               expect(domain).toEqual([]);
             }
+            // No leave reason (or other marker) in the domain entry either.
+            const storedDomain = JSON.stringify(domain);
+            for (const m of markers) expect(storedDomain).not.toContain(m);
           });
         }
       });

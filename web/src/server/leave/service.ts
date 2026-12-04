@@ -19,7 +19,7 @@ import {
   decideLeaveRequestSchema,
 } from "@/lib/validation/leave";
 import { db } from "../db";
-import { recordLeaveDecision } from "./audit";
+import { recordLeaveDecision, recordLeaveRequestCreated } from "./audit";
 import { conflictError, forbiddenError, notFoundError } from "../errors";
 import {
   assertRole,
@@ -84,17 +84,26 @@ export const leaveService: LeaveService = {
     assertRole(actor, Role.EMPLOYEE, Role.HR_ADMIN);
     const employeeId = requireOwnEmployeeId(actor);
     const input = applyForLeaveSchema.parse(raw);
-    const row = await db.leaveRequest.create({
-      data: {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.leaveRequest.create({
+        data: {
+          employeeId,
+          leaveType: input.leaveType,
+          startDate: isoDateToUtcDate(input.startDate),
+          endDate: isoDateToUtcDate(input.endDate),
+          reason: input.reason ?? null,
+          status: "PENDING",
+          seenByEmployee: true,
+        },
+        select: leaveSelect,
+      });
+      await recordLeaveRequestCreated(tx, actor, created.id, {
         employeeId,
         leaveType: input.leaveType,
-        startDate: isoDateToUtcDate(input.startDate),
-        endDate: isoDateToUtcDate(input.endDate),
-        reason: input.reason ?? null,
-        status: "PENDING",
-        seenByEmployee: true,
-      },
-      select: leaveSelect,
+        startDate: input.startDate,
+        endDate: input.endDate,
+      });
+      return created;
     });
     return toLeaveRequest(row);
   },

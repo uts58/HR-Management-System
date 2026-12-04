@@ -142,6 +142,7 @@ describe("audit entries are written with each change", () => {
     const { hr, emp } = await setup();
     const a = await leaveService.applyForLeave(emp.actor, leave);
     const b = await leaveService.applyForLeave(emp.actor, leave);
+    await db.$executeRawUnsafe("TRUNCATE audit_logs");
     await employeeService.terminateEmployee(hr.actor, emp.employee.id);
     const rows = await entries();
     expect(
@@ -161,9 +162,52 @@ describe("audit entries are written with each change", () => {
     });
   });
 
+  it("applyForLeave: one LEAVE_REQUEST CREATE by the employee, without the reason", async () => {
+    const { emp } = await setup();
+    const r = await leaveService.applyForLeave(emp.actor, {
+      ...leave,
+      reason: "REASON-private",
+    });
+    const rows = await entries();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      actorUserId: emp.user.id,
+      action: "CREATE",
+      source: "WEB",
+      targetType: "LEAVE_REQUEST",
+      targetId: String(r.id),
+      tokenId: null,
+      details: null,
+    });
+    expect(rows[0]!.changes).toEqual({
+      employeeId: { before: null, after: emp.employee.id },
+      leaveType: { before: null, after: "SICK" },
+      startDate: { before: null, after: "2026-11-20" },
+      endDate: { before: null, after: "2026-11-20" },
+      status: { before: null, after: "PENDING" },
+    });
+    expect(JSON.stringify(rows)).not.toContain("REASON-private");
+  });
+
+  it("applyForLeave: a refused request writes no entry", async () => {
+    const { emp } = await setup();
+    await rejection(
+      leaveService.applyForLeave(emp.actor, {
+        ...leave,
+        endDate: "2026-11-19" as IsoDate,
+      }),
+    );
+    await rejection(
+      leaveService.applyForLeave({ ...emp.actor, employeeId: null }, leave),
+    );
+    expect(await db.leaveRequest.count()).toBe(0);
+    expect(await entries()).toEqual([]);
+  });
+
   it("decideLeaveRequest: exactly one DECIDE; a refused second decision adds none", async () => {
     const { hr, emp } = await setup();
     const r = await leaveService.applyForLeave(emp.actor, leave);
+    await db.$executeRawUnsafe("TRUNCATE audit_logs");
     await leaveService.decideLeaveRequest(hr.actor, r.id, "APPROVED");
     await rejection(
       leaveService.decideLeaveRequest(hr.actor, r.id, "REJECTED"),
@@ -186,6 +230,7 @@ describe("audit entries are written with each change", () => {
   it("an actor marked as MCP marks every entry of the change as MCP", async () => {
     const { hr, emp } = await setup();
     const r = await leaveService.applyForLeave(emp.actor, leave);
+    await db.$executeRawUnsafe("TRUNCATE audit_logs");
     await employeeService.terminateEmployee(
       { ...hr.actor, source: "MCP" },
       emp.employee.id,
@@ -263,8 +308,14 @@ describe("auditService", () => {
       "CREATE",
       "UPDATE",
       "DECIDE",
+      "CREATE",
     ]);
-    const decide = list.at(-1)!;
+    expect(list.at(-1)).toMatchObject({
+      actor: { userId: emp.user.id },
+      source: "WEB",
+      target: { type: "LEAVE_REQUEST", id: String(leaveId), label: "Emp A" },
+    });
+    const decide = list.at(-2)!;
     expect(decide).toMatchObject({
       actor: { userId: hr.user.id, username: hr.user.username },
       target: { type: "LEAVE_REQUEST", id: String(leaveId), label: "Emp A" },
@@ -296,11 +347,17 @@ describe("auditService", () => {
     ]);
     expect(await list({ actor: "system" })).toHaveLength(3);
     expect(await list({ action: "DECIDE" })).toEqual(["DECIDE:LEAVE_REQUEST"]);
+    expect(await list({ actor: emp.user.id })).toEqual([
+      "CREATE:LEAVE_REQUEST",
+    ]);
+    expect(
+      await list({ action: "CREATE", targetType: "LEAVE_REQUEST" }),
+    ).toEqual(["CREATE:LEAVE_REQUEST"]);
     expect(
       await list({ targetType: "ACCOUNT", targetId: emp.user.id }),
     ).toEqual(["UPDATE:ACCOUNT"]);
     const today = new Date().toISOString().slice(0, 10);
-    expect(await list({ from: today, to: today })).toHaveLength(5);
+    expect(await list({ from: today, to: today })).toHaveLength(6);
     expect(await list({ to: "2000-01-01" })).toEqual([]);
     expect(
       (await rejection(list({ from: "2026-02-02", to: "2026-02-01" }))).name,
@@ -308,10 +365,13 @@ describe("auditService", () => {
   });
 
   it("actor options list users who made changes", async () => {
-    const { hr } = await seeded();
+    const { hr, emp } = await seeded();
+    // makeUser gives each user a random display name, so compare as a set.
     expect(
-      (await auditService.listAuditActorOptions(hr.actor)).map((a) => a.userId),
-    ).toEqual([hr.user.id]);
+      (await auditService.listAuditActorOptions(hr.actor))
+        .map((a) => a.userId)
+        .sort(),
+    ).toEqual([emp.user.id, hr.user.id].sort());
   });
 
   it("is HR-only: employees get FORBIDDEN", async () => {

@@ -179,7 +179,9 @@ Every tool call (success or failure), every token creation and revocation,
 and every change to the in-app switch is written to the audit log, visible
 to HR admins at `/audit`. Tool-call entries hold the tool, outcome, token id
 and target ids, never arguments, outputs or the token. Changes made through
-MCP are tagged with source `MCP` and the token id.
+MCP are tagged with source `MCP` and the token id: `request_leave` also writes
+a leave-request `CREATE` entry and `decide_leave` a leave-decision entry, the
+same entries the web app writes. Neither stores the leave reason.
 
 The audit table is append-only by trigger, but the app role owns it and could
 still truncate it. Apply the production hardening in

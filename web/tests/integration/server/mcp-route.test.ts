@@ -212,19 +212,22 @@ describe("/api/mcp", () => {
       where: { source: "MCP" },
       orderBy: { id: "asc" },
     });
-    // The leave service's DECIDE entry and both TOOL_CALL entries name the
-    // token that made the call.
+    // The leave service's CREATE and DECIDE entries and both TOOL_CALL
+    // entries name the token that made the call.
     expect(
       entries.map((e) => [e.action, e.actorUserId, e.tokenId, e.targetId]),
     ).toEqual([
+      ["CREATE", emp.user.id, empToken.token.id, String(id)],
       ["TOOL_CALL", emp.user.id, empToken.token.id, "request_leave"],
       ["DECIDE", hr.user.id, hrToken.token.id, String(id)],
       ["TOOL_CALL", hr.user.id, hrToken.token.id, "decide_leave"],
     ]);
-    expect(entries[0]?.details).toMatchObject({
+    expect(entries[1]?.details).toMatchObject({
       outcome: "OK",
       targetIds: [id],
     });
+    // The reason stays out of the audit log.
+    expect(JSON.stringify(entries)).not.toContain("Flu");
   });
 
   it("a read-only token can't write; the refusal is audited", async () => {
@@ -248,5 +251,8 @@ describe("/api/mcp", () => {
       where: { action: "TOOL_CALL" },
     });
     expect(row.details).toMatchObject({ outcome: "FORBIDDEN" });
+    expect(
+      await db.auditLog.count({ where: { targetType: "LEAVE_REQUEST" } }),
+    ).toBe(0);
   });
 });
