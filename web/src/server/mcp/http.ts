@@ -89,21 +89,26 @@ function clientIp(headers: Headers): string {
   return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }
 
-/** Write-tool calls in one JSON-RPC message or batch. */
-function writeCallCount(body: unknown): number {
-  const messages: unknown[] = Array.isArray(body) ? body : [body];
-  return messages.filter((m) => {
-    if (typeof m !== "object" || m === null) return false;
-    const { method, params } = m as {
-      method?: unknown;
-      params?: { name?: unknown };
-    };
-    return (
-      method === "tools/call" &&
-      typeof params?.name === "string" &&
-      WRITE_TOOLS.includes(params.name)
-    );
-  }).length;
+/** True when one JSON-RPC message is a write-tool call. */
+function isWriteCall(message: unknown): boolean {
+  if (typeof message !== "object" || message === null) return false;
+  const { method, params } = message as {
+    method?: unknown;
+    params?: { name?: unknown };
+  };
+  return (
+    method === "tools/call" &&
+    typeof params?.name === "string" &&
+    WRITE_TOOLS.includes(params.name)
+  );
+}
+
+/** JSON-RPC error with no id, in the shape the SDK transport uses. */
+function jsonRpcError(status: number, code: number, message: string): Response {
+  return Response.json(
+    { jsonrpc: "2.0", error: { code, message }, id: null },
+    { status },
+  );
 }
 
 type ToolInputSchema = { type: "object"; [key: string]: unknown };
@@ -200,16 +205,10 @@ export function createMcpRouteHandlers(deps: McpHttpDeps) {
 
     const body = await readRequestBody(request, MCP_MAX_BODY_BYTES);
     if (body.tooLarge) {
-      return Response.json(
-        {
-          jsonrpc: "2.0",
-          error: {
-            code: -32000,
-            message: requestBodyTooLargeMessage(MCP_MAX_BODY_BYTES),
-          },
-          id: null,
-        },
-        { status: 413 },
+      return jsonRpcError(
+        413,
+        -32000,
+        requestBodyTooLargeMessage(MCP_MAX_BODY_BYTES),
       );
     }
     let parsedBody: unknown;
@@ -218,7 +217,17 @@ export function createMcpRouteHandlers(deps: McpHttpDeps) {
     } catch {
       parsedBody = undefined; // the transport answers with a parse error
     }
-    for (let n = writeCallCount(parsedBody); n > 0; n--) {
+    // One message per request (ADR-0010 section 9): a batch would carry up to
+    // 100 calls past the per-request limit. Protocol 2025-06-18 dropped
+    // batching and the SDK client never sends one.
+    if (Array.isArray(parsedBody)) {
+      return jsonRpcError(
+        400,
+        -32600,
+        "Invalid Request: JSON-RPC batches are not supported",
+      );
+    }
+    if (isWriteCall(parsedBody)) {
       const writeRetry = deps.limiters.writes.consume(tokenId);
       if (writeRetry > 0) return rateLimited(writeRetry);
     }
@@ -250,7 +259,13 @@ export function createMcpRouteHandlers(deps: McpHttpDeps) {
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
-  return { POST, GET: methodNotAllowed, DELETE: methodNotAllowed };
+  // OPTIONS too, or Next answers it with 204 + Allow even while MCP is off.
+  return {
+    POST,
+    GET: methodNotAllowed,
+    DELETE: methodNotAllowed,
+    OPTIONS: methodNotAllowed,
+  };
 }
 
 function ownOrigin(): string | null {
@@ -261,7 +276,7 @@ function ownOrigin(): string | null {
   }
 }
 
-export const { POST, GET, DELETE } = createMcpRouteHandlers({
+export const { POST, GET, DELETE, OPTIONS } = createMcpRouteHandlers({
   isActive: isMcpActive,
   requireBearer,
   tools: allTools,
