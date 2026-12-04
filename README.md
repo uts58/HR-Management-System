@@ -1,9 +1,11 @@
 # HR Management System
 
 A web app for managing employees, departments and positions, leave requests,
-performance appraisals and company notices. Two roles share one login:
-`HR_ADMIN` manages people and records, and `EMPLOYEE` sees their own data and
-the notice board. Both can apply for leave.
+performance appraisals and company notices, with an audit log of every
+change. Two roles share one login: `HR_ADMIN` manages people and records and
+reads the audit log, and `EMPLOYEE` sees their own data and the notice board.
+Both can apply for leave. Users can optionally connect an AI assistant
+([below](#ai-assistant-access-mcp)).
 
 The app lives in [`web/`](web/). Deployment files (`docker-compose.yml`,
 `compose.dev.yml`, `compose.prod.yml`, `docker/`) are at the repo root.
@@ -71,6 +73,7 @@ and ports 80 and 443 open (Caddy gets the TLS certificate automatically).
    | `WEB_DB_NAME`        | App database (default `hr_web`)                                    |
    | `BETTER_AUTH_SECRET` | At least 32 characters: `openssl rand -base64 32`                  |
    | `LOG_LEVEL`          | Optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace` |
+   | `MCP_ENABLED`        | Optional: `true` allows AI assistant access (default `false`)      |
 
    `BETTER_AUTH_URL` is set to `https://$APP_DOMAIN` by `compose.prod.yml`.
    `DB_PASS` must also be URL-safe.
@@ -103,6 +106,27 @@ and ports 80 and 443 open (Caddy gets the TLS certificate automatically).
 Backups, rollback and the topology are in
 [`docs/platform/deployment.md`](docs/platform/deployment.md).
 
+## AI assistant access (MCP)
+
+The app can serve the Model Context Protocol at `/api/mcp`, so users can let
+an AI assistant read their HR data and, if they allow it, apply for or decide
+leave. The assistant has exactly the user's own permissions. It is off by
+default.
+
+To turn it on, set `MCP_ENABLED=true` in `.env` and restart `web`, then an HR
+admin turns it on in **Settings > AI assistant access**. Each user then
+creates a personal access token under **My profile > AI assistant access**:
+read-only by default, expiring after at most 90 days, shown once.
+
+v1 works with clients that connect to a remote MCP server over HTTP with a
+custom `Authorization: Bearer` header, such as Claude Code. Claude Desktop is
+not a v1 client (its remote connectors need OAuth).
+
+**Whatever the assistant reads is sent to the company that runs it** and
+leaves your system. Only turn this on for assistants your organisation has
+approved. Setup, client config, rate limits and token security:
+[`docs/platform/mcp.md`](docs/platform/mcp.md).
+
 ## Screenshots
 
 <table>
@@ -125,7 +149,7 @@ Backups, rollback and the topology are in
 - [`docs/architecture/`](docs/architecture/): ADRs and service contracts
 - [`docs/data/`](docs/data/): schema decisions
 - [`docs/qa/`](docs/qa/): test strategy
-- [`docs/platform/`](docs/platform/): deployment
+- [`docs/platform/`](docs/platform/): deployment, AI assistant access (MCP)
 
 ## License
 

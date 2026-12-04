@@ -304,3 +304,62 @@ describe("import boundaries", () => {
     ).toEqual([]);
   });
 });
+
+const MCP_SDK_IMPORTS = [
+  'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
+  'import * as sdk from "@modelcontextprotocol/sdk";',
+];
+
+describe("MCP SDK import boundary (ADR-0010)", () => {
+  const cases = [
+    ["src/server/mcp/http.ts", true],
+    ["src/server/mcp/tools/notices.ts", true],
+    ["src/app/api/mcp/route.ts", true],
+    ["src/server/leave/service.ts", false],
+    ["src/server/mcp-access/service.ts", false],
+    ["src/app/api/auth/[...all]/route.ts", false],
+    ["src/auth/config.ts", false],
+    ["src/app/(app)/profile/page.tsx", false],
+    ["src/components/thing.tsx", false],
+    ["tests/integration/mcp.test.ts", false],
+  ];
+
+  for (const [file, allowed] of cases) {
+    it(`${file}: SDK ${allowed ? "allowed" : "blocked"}`, async () => {
+      for (const code of MCP_SDK_IMPORTS) {
+        const errs = await boundaryErrors(file, `${code}\nexport {};\n`);
+        expect(errs.length > 0, `${file} :: ${code}`).toBe(!allowed);
+      }
+    });
+  }
+
+  it("catches dynamic import() and does not flag look-alikes", async () => {
+    const file = "src/server/leave/service.ts";
+    expect(
+      await boundaryErrors(
+        file,
+        'export const m = () => import("@modelcontextprotocol/sdk/types.js");',
+      ),
+    ).toContain("no-restricted-syntax");
+    expect(
+      await boundaryErrors(
+        file,
+        'import { a } from "@modelcontextprotocol/sdk-extra";\nexport { a };',
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps the db and better-auth bans inside the MCP folders", async () => {
+    for (const file of ["src/server/mcp/http.ts", "src/app/api/mcp/route.ts"]) {
+      expect(
+        await boundaryErrors(file, `${AUTH_IMPORTS[0]}\nexport {};\n`),
+      ).not.toEqual([]);
+    }
+    expect(
+      await boundaryErrors(
+        "src/app/api/mcp/route.ts",
+        `${DB_IMPORTS[0]}\nexport {};\n`,
+      ),
+    ).not.toEqual([]);
+  });
+});

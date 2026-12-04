@@ -83,6 +83,8 @@ services:
       # in web/Dockerfile).
       TZ: UTC
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # MCP server for AI assistants (ADR-0010). Off by default; when true an
+      # HR admin must still turn it on in-app. See docs/platform/mcp.md.
       MCP_ENABLED: ${MCP_ENABLED:-false}
     depends_on:
       web-migrate:

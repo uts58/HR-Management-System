@@ -107,6 +107,8 @@ web port (`ports: !reset []`) and derives `BETTER_AUTH_URL` from `APP_DOMAIN`.
   the old image.
 - Images are tagged by git SHA, for example `hr-web:<sha>`. Never deploy
   `:latest`.
+- AI assistant access (MCP, `/api/mcp`) is off by default (`MCP_ENABLED`).
+  It runs in the same `web` container behind Caddy; see [mcp.md](mcp.md).
 
 **Secrets:** `BETTER_AUTH_SECRET`, the DB password and so on live in a
 root-only `.env` on the host, or in Docker secrets. They are never committed
