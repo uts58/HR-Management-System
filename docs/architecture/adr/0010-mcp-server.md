@@ -172,6 +172,7 @@ In memory, single instance, same model and caveat as ADR-0004 (move to shared st
 
 - 60 requests per minute per token, of which at most 10 may be write-tool calls;
 - 20 failed bearer authentications per minute per client IP (the IP header from ADR-0004's reverse-proxy setting), checked before the token lookup.
+- one JSON-RPC message per request: batch (array) bodies are rejected with JSON-RPC error -32600 before dispatch, so a batch can't carry many calls past the request limit (protocol 2025-06-18 dropped batching; the SDK client never sends one).
 
 Exceeding a limit returns HTTP 429 with `Retry-After`.
 
