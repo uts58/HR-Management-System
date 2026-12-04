@@ -141,11 +141,12 @@ describe("gate order", () => {
     active = false;
     const bearer = vi.fn(resolveBearer);
     resolveBearer = bearer;
-    const { POST, GET, DELETE } = handlers();
+    const { POST, GET, DELETE, OPTIONS } = handlers();
     for (const res of [
       await POST(rpc("tools/list")),
       await GET(),
       await DELETE(),
+      await OPTIONS(),
     ]) {
       expect(res.status).toBe(404);
       expect(await res.text()).toBe("Not Found");
@@ -153,12 +154,12 @@ describe("gate order", () => {
     expect(bearer).not.toHaveBeenCalled();
   });
 
-  it("GET and DELETE are 405 when active", async () => {
-    const { GET, DELETE } = handlers();
-    expect((await GET()).status).toBe(405);
-    const res = await DELETE();
-    expect(res.status).toBe(405);
-    expect(res.headers.get("allow")).toBe("POST");
+  it("GET, DELETE and OPTIONS are 405 when active", async () => {
+    const { GET, DELETE, OPTIONS } = handlers();
+    for (const res of [await GET(), await DELETE(), await OPTIONS()]) {
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("POST");
+    }
   });
 
   it("401 invalid_token with WWW-Authenticate for every bearer failure", async () => {
@@ -379,6 +380,62 @@ describe("protocol", () => {
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ tool: "list_employees", outcome: "FORBIDDEN" }),
     );
+  });
+
+  it("rejects a JSON-RPC batch before dispatch: no tool runs, no audit", async () => {
+    const message = (id: number) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "list_notices", arguments: {} },
+    });
+    const res = await handlers().POST(
+      new Request(URL_, {
+        method: "POST",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          authorization: `Bearer ${TOKEN}`,
+        },
+        body: JSON.stringify([message(1), message(2), message(3)]),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({
+      jsonrpc: "2.0",
+      error: {
+        code: -32600,
+        message: "Invalid Request: JSON-RPC batches are not supported",
+      },
+      id: null,
+    });
+    expect(mocks.notice.listRecentNotices).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("a batch of writes doesn't touch the write limit", async () => {
+    resolveBearer = async () => tokenSession("EMPLOYEE", RW);
+    const writes = vi.spyOn(limiters.writes, "consume");
+    const body = Array.from({ length: 20 }, (_, i) => ({
+      jsonrpc: "2.0",
+      id: i,
+      method: "tools/call",
+      params: { name: "request_leave", arguments: {} },
+    }));
+    const res = await handlers().POST(
+      new Request(URL_, {
+        method: "POST",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          authorization: `Bearer ${TOKEN}`,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(writes).not.toHaveBeenCalled();
+    expect(mocks.leave.applyForLeave).not.toHaveBeenCalled();
   });
 
   it("a write with a read token is FORBIDDEN 'This token is read-only.'", async () => {

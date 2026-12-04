@@ -154,11 +154,13 @@ export function SubmitButton({
   pendingLabel = "Saving…",
   className,
   variant,
+  disabled = false,
 }: {
   children: ReactNode;
   pendingLabel?: string;
   className?: string;
   variant?: React.ComponentProps<typeof Button>["variant"];
+  disabled?: boolean;
 }) {
   const pending = useFormPending();
   return (
@@ -166,7 +168,7 @@ export function SubmitButton({
       type="submit"
       size="lg"
       variant={variant}
-      disabled={pending}
+      disabled={pending || disabled}
       className={cn("min-w-28", className)}
     >
       {pending ? pendingLabel : children}

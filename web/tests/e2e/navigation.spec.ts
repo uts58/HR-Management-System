@@ -15,6 +15,7 @@ const HR_NAV = [
   "My leave",
   "Manage appraisals",
   "Add appraisal",
+  "AI assistant access",
   "Audit log",
 ];
 const EMPLOYEE_NAV = ["Dashboard", "Apply for leave", "Leave history"];

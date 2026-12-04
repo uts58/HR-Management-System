@@ -118,6 +118,35 @@ describe("/api/mcp", () => {
     expect(revoked.status).toBe(401);
   });
 
+  it("OPTIONS is 404 while off and 405 while on", async () => {
+    const { hr, on } = await setup();
+    expect((await on.OPTIONS()).status).toBe(405);
+    await on.access.setMcpEnabled(hr.actor, false);
+    expect((await on.OPTIONS()).status).toBe(404);
+    expect((await route(false).OPTIONS()).status).toBe(404);
+  });
+
+  it("a JSON-RPC batch is rejected: no tool runs and nothing is audited", async () => {
+    const { on, empToken } = await setup();
+    const one = await call(empToken.secret, "get_my_profile", {}).json();
+    const res = await on.POST(
+      new Request("http://localhost:3000/api/mcp", {
+        method: "POST",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          authorization: `Bearer ${empToken.secret}`,
+        },
+        body: JSON.stringify([one, { ...(one as object), id: 999 }]),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: number } }).error.code).toBe(
+      -32600,
+    );
+    expect(await db.auditLog.count({ where: { action: "TOOL_CALL" } })).toBe(0);
+  });
+
   it("a read call returns redacted data and writes the TOOL_CALL entry", async () => {
     const { emp, on, empToken } = await setup();
     const r = await result(

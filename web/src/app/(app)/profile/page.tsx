@@ -1,4 +1,4 @@
-import { KeyRoundIcon } from "lucide-react";
+import { BotIcon, KeyRoundIcon } from "lucide-react";
 import type { Metadata } from "next";
 
 import { requireSession } from "@/auth";
@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { toActor } from "@/server/action";
 import { employeeService } from "@/server/employee/service";
 import { isServiceError } from "@/server/errors";
+import { isMcpEnvEnabled } from "@/env";
 
 export const metadata: Metadata = { title: "My profile" };
 
@@ -41,10 +42,18 @@ export default async function ProfilePage() {
           { label: "My profile" },
         ]}
         actions={
-          <ButtonLink variant="outline" href="/change-password">
-            <KeyRoundIcon aria-hidden="true" />
-            Change password
-          </ButtonLink>
+          <>
+            <ButtonLink variant="outline" href="/change-password">
+              <KeyRoundIcon aria-hidden="true" />
+              Change password
+            </ButtonLink>
+            {isMcpEnvEnabled() && (
+              <ButtonLink variant="outline" href="/profile/access-tokens">
+                <BotIcon aria-hidden="true" />
+                AI assistant access
+              </ButtonLink>
+            )}
+          </>
         }
       />
       <Card>
