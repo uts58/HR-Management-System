@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/contracts/common";
 import type { McpTokenGrant } from "@/contracts/mcp";
 
@@ -13,7 +13,7 @@ const m = vi.hoisted(() => {
       updateMany: vi.fn(),
       create: vi.fn(),
     },
-    user: { count: vi.fn() },
+    user: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
     auditLog: { create: vi.fn(async () => ({ id: 1 })) },
     $executeRaw: vi.fn(async () => 0),
   };
@@ -31,6 +31,8 @@ vi.mock("../audit", () => ({ writeMcpToolAudit: m.toolAudit }));
 vi.mock("../../db", () => ({ db: m.db }));
 
 const { requestLeave, decideLeave } = await import("./write");
+const { setMailerForTesting } = await import("../../notify/mailer");
+const { flushNotifications } = await import("../../notify/leave");
 
 const hr: Actor = { userId: "u-hr", employeeId: 1, role: "HR_ADMIN" };
 const emp: Actor = { userId: "u-emp", employeeId: 2, role: "EMPLOYEE" };
@@ -238,5 +240,73 @@ describe("request_leave through leaveService.applyForLeave", () => {
     });
     expect(m.db.leaveRequest.create).not.toHaveBeenCalled();
     expect(m.tx.auditLog.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("email notifications from the MCP write tools (ADR-0011)", () => {
+  const recipient = (id: string, email: string) => ({
+    id,
+    email,
+    emailIsPlaceholder: false,
+    disabledAt: null,
+    employee: { employmentStatus: "ACTIVE" },
+  });
+
+  beforeEach(() => vi.stubEnv("BETTER_AUTH_URL", "https://hr.example.com"));
+  afterEach(() => {
+    setMailerForTesting(undefined);
+    vi.unstubAllEnvs();
+  });
+
+  it("request_leave emails HR admins; decide_leave emails the employee", async () => {
+    const send = vi.fn(async () => {});
+    setMailerForTesting({ send });
+    m.tx.leaveRequest.create.mockResolvedValue(row(20, 2));
+    m.tx.user.findMany.mockResolvedValue([recipient("u-hr", "hr@example.com")]);
+    const req = await requestLeave.call(
+      emp,
+      { leaveType: "SICK", startDate: "2026-12-10", endDate: "2026-12-11" },
+      ctx,
+    );
+    expect(req.ok).toBe(true);
+    await flushNotifications();
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "hr@example.com" }),
+    );
+
+    send.mockClear();
+    arrange(2, 1);
+    m.tx.user.findUnique.mockResolvedValue(
+      recipient("u-emp", "ann@example.com"),
+    );
+    const dec = await decideLeave.call(
+      hr,
+      { id: 11, decision: "APPROVED" },
+      ctx,
+    );
+    expect(dec.ok).toBe(true);
+    await flushNotifications();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "ann@example.com" }),
+    );
+  });
+
+  it("a mailer that throws does not affect the tool result", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    setMailerForTesting({
+      send: vi.fn(async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+    });
+    arrange(2, 1);
+    m.tx.user.findUnique.mockResolvedValue(
+      recipient("u-emp", "ann@example.com"),
+    );
+    const r = await decideLeave.call(hr, { id: 11, decision: "REJECTED" }, ctx);
+    expect(r.ok).toBe(true);
+    await flushNotifications();
+    expect(errors).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
   });
 });

@@ -86,6 +86,14 @@ services:
       # MCP server for AI assistants (ADR-0010). Off by default; when true an
       # HR admin must still turn it on in-app. See docs/platform/mcp.md.
       MCP_ENABLED: ${MCP_ENABLED:-false}
+      # Optional leave email notifications (ADR-0011). SMTP_HOST empty = no
+      # mail. See docs/platform/deployment.md.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     depends_on:
       web-migrate:
         condition: service_completed_successfully

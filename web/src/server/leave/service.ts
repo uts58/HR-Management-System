@@ -21,6 +21,7 @@ import {
 import { db } from "../db";
 import { recordLeaveDecision, recordLeaveRequestCreated } from "./audit";
 import { conflictError, forbiddenError, notFoundError } from "../errors";
+import { notifyLeaveDecided, notifyLeaveSubmitted } from "../notify/leave";
 import {
   assertRole,
   countOtherActiveHrAdmins,
@@ -105,7 +106,10 @@ export const leaveService: LeaveService = {
       });
       return created;
     });
-    return toLeaveRequest(row);
+    const result = toLeaveRequest(row);
+    // After commit; never throws or waits on SMTP (ADR-0011).
+    notifyLeaveSubmitted(actor, result);
+    return result;
   },
 
   async listMyLeaveRequests(actor) {
@@ -174,7 +178,7 @@ export const leaveService: LeaveService = {
       id: rawId,
       decision: rawDecision,
     });
-    return db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const target = await tx.leaveRequest.findUnique({
         where: { id },
         select: { employeeId: true },
@@ -216,5 +220,9 @@ export const leaveService: LeaveService = {
       if (count === 0) throw conflictError(ALREADY_DECIDED_MESSAGE);
       return toLeaveRequest(row);
     });
+    // Reached only when this call moved the request out of PENDING and the
+    // transaction committed. Never throws or waits on SMTP (ADR-0011).
+    notifyLeaveDecided(actor, result);
+    return result;
   },
 };
