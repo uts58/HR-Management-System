@@ -173,6 +173,56 @@ describe("request_leave through leaveService.applyForLeave", () => {
     );
   });
 
+  it("writes the domain CREATE audit entry with source MCP and the token, without the reason", async () => {
+    m.tx.leaveRequest.create.mockResolvedValue(row(20, 2));
+    // The route builds the MCP actor with the token id (ADR-0010 §8).
+    const r = await requestLeave.call(
+      { ...emp, source: "MCP", tokenId: "tok12345" },
+      {
+        leaveType: "SICK",
+        startDate: "2026-12-10",
+        endDate: "2026-12-11",
+        reason: "hospital appointment",
+      },
+      ctx,
+    );
+    expect(r.ok).toBe(true);
+    expect(m.db.$transaction).toHaveBeenCalledTimes(1);
+    expect(m.tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(m.tx.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        actorUserId: "u-emp",
+        action: "CREATE",
+        source: "MCP",
+        targetType: "LEAVE_REQUEST",
+        targetId: "20",
+        tokenId: "tok12345",
+        changes: {
+          employeeId: { before: null, after: 2 },
+          leaveType: { before: null, after: "SICK" },
+          startDate: { before: null, after: "2026-12-10" },
+          endDate: { before: null, after: "2026-12-11" },
+          status: { before: null, after: "PENDING" },
+        },
+      },
+      select: { id: true },
+    });
+    expect(m.toolAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: "request_leave", outcome: "OK" }),
+    );
+  });
+
+  it("an invalid request writes no domain audit entry", async () => {
+    const r = await requestLeave.call(
+      emp,
+      { leaveType: "SICK", startDate: "2026-12-11", endDate: "2026-12-10" },
+      ctx,
+    );
+    expect(r.ok ? null : r.error.code).toBe("VALIDATION");
+    expect(m.tx.leaveRequest.create).not.toHaveBeenCalled();
+    expect(m.tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
   it("an account without an employee record is FORBIDDEN", async () => {
     const r = await requestLeave.call(
       { ...hr, employeeId: null },
@@ -187,5 +237,6 @@ describe("request_leave through leaveService.applyForLeave", () => {
       },
     });
     expect(m.db.leaveRequest.create).not.toHaveBeenCalled();
+    expect(m.tx.auditLog.create).not.toHaveBeenCalled();
   });
 });

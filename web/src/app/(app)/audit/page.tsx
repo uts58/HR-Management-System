@@ -115,7 +115,7 @@ export default async function AuditLogPage({
     <>
       <PageHeader
         title="Audit log"
-        description="Who changed employees, accounts and leave decisions, newest first. Entries can't be edited or deleted."
+        description="Who changed employees and accounts, and who requested and decided leave, newest first. Entries can't be edited or deleted."
         breadcrumbs={[
           { label: "Dashboard", href: "/dashboard" },
           { label: "Audit log" },
@@ -229,7 +229,7 @@ export default async function AuditLogPage({
           description={
             filtered
               ? "Nothing matches these filters."
-              : "Changes to employees, accounts and leave decisions will appear here."
+              : "Changes to employees and accounts, leave requests and leave decisions will appear here."
           }
         />
       ) : (
