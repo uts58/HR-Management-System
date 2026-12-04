@@ -1,4 +1,5 @@
 import {
+  BotIcon,
   BriefcaseBusinessIcon,
   Building2Icon,
   CalendarCheckIcon,
@@ -27,6 +28,13 @@ export interface NavItem {
 export interface NavGroup {
   label: string | null;
   items: NavItem[];
+  /** Shown only when the MCP env gate is on (ADR-0010). */
+  requiresMcp?: boolean;
+}
+
+/** Features that hide nav entries when off; read on the server per request. */
+export interface NavFeatures {
+  mcp: boolean;
 }
 
 const dashboard: NavGroup = {
@@ -92,6 +100,17 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       ],
     },
     {
+      label: "Settings",
+      requiresMcp: true,
+      items: [
+        {
+          label: "AI assistant access",
+          href: "/settings/ai-access",
+          icon: BotIcon,
+        },
+      ],
+    },
+    {
       label: "Administration",
       items: [{ label: "Audit log", href: "/audit", icon: ScrollTextIcon }],
     },
@@ -111,6 +130,10 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     },
   ],
 };
+
+export function navGroupsFor(role: Role, features: NavFeatures): NavGroup[] {
+  return NAV_BY_ROLE[role].filter((g) => !g.requiresMcp || features.mcp);
+}
 
 export function isActive(item: NavItem, pathname: string, all: NavItem[]) {
   if (pathname === item.href) return true;
