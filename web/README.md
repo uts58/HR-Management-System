@@ -85,15 +85,20 @@ Validated at server start by [`src/env.ts`](src/env.ts). If a variable is
 missing or invalid, the process exits. Import `env` from `@/env` and do not
 read `process.env` directly.
 
-| Variable              | Required | Example                                                                                                           |
-| --------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`        | yes      | `postgresql://hr_web_app:changeme_web@localhost:5432/hr_web`                                                      |
-| `BETTER_AUTH_SECRET`  | yes      | 32+ random chars (`openssl rand -base64 32`)                                                                      |
-| `BETTER_AUTH_URL`     | yes      | `http://localhost:3000`                                                                                           |
-| `TZ`                  | no       | `UTC`. Fixed in Docker, compose and CI; keep it in `.env` so `npm run dev` matches. There is no company time zone |
-| `LOG_LEVEL`           | no       | `info` (default)                                                                                                  |
-| `MCP_ENABLED`         | no       | `false` (default). Hard gate for the MCP server (ADR-0010); HR admins also have to switch it on in-app            |
-| `SKIP_ENV_VALIDATION` | no       | `1` skips validation **only during `next build`** (and in Vitest). Ignored with a warning at runtime              |
+| Variable                 | Required       | Example                                                                                                           |
+| ------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | yes            | `postgresql://hr_web_app:changeme_web@localhost:5432/hr_web`                                                      |
+| `BETTER_AUTH_SECRET`     | yes            | 32+ random chars (`openssl rand -base64 32`)                                                                      |
+| `BETTER_AUTH_URL`        | yes            | `http://localhost:3000`                                                                                           |
+| `TZ`                     | no             | `UTC`. Fixed in Docker, compose and CI; keep it in `.env` so `npm run dev` matches. There is no company time zone |
+| `LOG_LEVEL`              | no             | `info` (default)                                                                                                  |
+| `MCP_ENABLED`            | no             | `false` (default). Hard gate for the MCP server (ADR-0010); HR admins also have to switch it on in-app            |
+| `SMTP_HOST`              | no             | Unset (default) = no email. `smtp.example.com` turns on leave notifications (ADR-0011)                            |
+| `SMTP_PORT`              | no             | `587` (default)                                                                                                   |
+| `SMTP_SECURE`            | no             | Implicit TLS. Default `true` on port 465, otherwise `false` (STARTTLS)                                            |
+| `SMTP_USER`, `SMTP_PASS` | no             | Both or neither                                                                                                   |
+| `SMTP_FROM`              | if `SMTP_HOST` | `HR <hr@example.com>`                                                                                             |
+| `SKIP_ENV_VALIDATION`    | no             | `1` skips validation **only during `next build`** (and in Vitest). Ignored with a warning at runtime              |
 
 To add a variable, update `src/env.ts`, `.env.example`, this table,
 `docker-compose.yml` (`web` service) and the CI job env if tests need it.

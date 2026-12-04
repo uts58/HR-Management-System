@@ -110,6 +110,34 @@ web port (`ports: !reset []`) and derives `BETTER_AUTH_URL` from `APP_DOMAIN`.
 - AI assistant access (MCP, `/api/mcp`) is off by default (`MCP_ENABLED`).
   It runs in the same `web` container behind Caddy; see [mcp.md](mcp.md).
 
+**Email notifications (optional, `SMTP_*`):**
+
+The app can email HR admins when a leave request is submitted and the
+employee when it is approved or rejected, including requests and decisions
+made through MCP ([ADR-0011](../architecture/adr/0011-email-notifications.md)).
+With `SMTP_HOST` unset, no mail is attempted. Set these in the root `.env`;
+`docker-compose.yml` passes them to `web`, and `src/env.ts` validates them at
+boot (a bad value stops the container).
+
+| Variable                 | Required          | Default | Notes |
+| ------------------------ | ----------------- | ------- | ----- |
+| `SMTP_HOST`              | no                | unset   | Hostname or IPv4 address. Unset or empty = mail off. |
+| `SMTP_PORT`              | no                | `587`   | 1–65535. |
+| `SMTP_SECURE`            | no                | `true` on port 465, else `false` | `true` = implicit TLS; `false` = STARTTLS. With a user set, the app refuses to authenticate without TLS. |
+| `SMTP_USER`, `SMTP_PASS` | no                | unset   | Set both or neither. `SMTP_PASS` is a secret: keep it in the root-only `.env`. |
+| `SMTP_FROM`              | if `SMTP_HOST` set | –      | `hr@example.com` or `HR <hr@example.com>`. |
+
+- Links in emails point at `BETTER_AUTH_URL` (`https://$APP_DOMAIN` in
+  production).
+- Mail is skipped for placeholder addresses (`@users.invalid`), disabled
+  logins and terminated employees. Emails never include the leave reason.
+- Sending happens after the leave change is saved and does not hold up the
+  request. If the mail server is down, the leave action still succeeds and
+  the app logs one JSON error line with
+  `"msg":"Leave notification email failed"`, the leave request id and the
+  SMTP error code, without addresses. Failed emails are not retried.
+- The `web` container needs outbound access to `SMTP_HOST:SMTP_PORT`.
+
 **Secrets:** `BETTER_AUTH_SECRET`, the DB password and so on live in a
 root-only `.env` on the host, or in Docker secrets. They are never committed
 and never baked into images, because the build uses `SKIP_ENV_VALIDATION=1`

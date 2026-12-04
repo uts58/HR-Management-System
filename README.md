@@ -74,6 +74,7 @@ and ports 80 and 443 open (Caddy gets the TLS certificate automatically).
    | `BETTER_AUTH_SECRET` | At least 32 characters: `openssl rand -base64 32`                  |
    | `LOG_LEVEL`          | Optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace` |
    | `MCP_ENABLED`        | Optional: `true` allows AI assistant access (default `false`)      |
+   | `SMTP_HOST` and other `SMTP_*` | Optional: leave email notifications; see [deployment](docs/platform/deployment.md) |
 
    `BETTER_AUTH_URL` is set to `https://$APP_DOMAIN` by `compose.prod.yml`.
    `DB_PASS` must also be URL-safe.
