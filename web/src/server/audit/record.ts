@@ -11,6 +11,7 @@ import {
   MCP_AUDIT_MAX_TARGET_IDS,
   type McpToolAuditEntry,
 } from "@/contracts/mcp";
+import type { Prisma } from "@/generated/prisma/client";
 import type { Tx } from "../db";
 
 /** Shown instead of a secret (password hash) that changed. */
@@ -73,23 +74,88 @@ export async function recordAudit(
   tx: Pick<Tx, "auditLog">,
   event: AuditEvent,
 ): Promise<boolean> {
+  const row = toAuditRow(event);
+  if (!row) return false;
+  await tx.auditLog.create({ data: row, select: { id: true } });
+  return true;
+}
+
+/** The row for one event, or null for an UPDATE that changed nothing. */
+function toAuditRow(event: AuditEvent) {
   const changes = diffSnapshots(event.before, event.after);
   if (event.action === "UPDATE" && Object.keys(changes).length === 0) {
-    return false;
+    return null;
   }
-  await tx.auditLog.create({
+  return {
+    actorUserId: event.actor?.userId ?? null,
+    action: event.action,
+    source: event.source ?? event.actor?.source ?? "WEB",
+    targetType: event.target.type,
+    targetId: String(event.target.id),
+    changes,
+    tokenId: event.actor?.tokenId ?? null,
+  };
+}
+
+/** Rows per INSERT in recordAuditMany; 8 columns stays far under Postgres' bind limit. */
+const AUDIT_BATCH_SIZE = 1_000;
+
+/**
+ * recordAudit for many events at once (bulk import, ADR-0012): the same rows,
+ * written with createMany in batches through `tx`. UPDATEs that changed
+ * nothing are dropped. Returns how many entries were written.
+ */
+export async function recordAuditMany(
+  tx: Pick<Tx, "auditLog">,
+  events: readonly AuditEvent[],
+): Promise<number> {
+  const rows = events.flatMap((e) => {
+    const row = toAuditRow(e);
+    return row ? [row] : [];
+  });
+  for (let i = 0; i < rows.length; i += AUDIT_BATCH_SIZE) {
+    await tx.auditLog.createMany({ data: rows.slice(i, i + AUDIT_BATCH_SIZE) });
+  }
+  return rows.length;
+}
+
+export type DatasetAuditDetails = Readonly<
+  Record<
+    string,
+    AuditValue | readonly string[] | Readonly<Record<string, number>>
+  >
+>;
+
+export interface DatasetAuditEvent {
+  actor: Pick<Actor, "userId" | "source" | "tokenId">;
+  action: Extract<AuditAction, "IMPORT" | "EXPORT">;
+  /** What was imported or exported, e.g. "employees" or "all". */
+  dataset: string;
+  /** Counts and choices only: never row values or leave reasons. */
+  details: DatasetAuditDetails;
+}
+
+/**
+ * Writes the one IMPORT or EXPORT entry for a data import commit or export
+ * (ADR-0012): target DATASET, `changes = {}`, the summary in `details`.
+ */
+export async function recordDatasetEvent(
+  client: Pick<Tx, "auditLog">,
+  event: DatasetAuditEvent,
+): Promise<void> {
+  await client.auditLog.create({
     data: {
-      actorUserId: event.actor?.userId ?? null,
+      actorUserId: event.actor.userId,
       action: event.action,
-      source: event.source ?? event.actor?.source ?? "WEB",
-      targetType: event.target.type,
-      targetId: String(event.target.id),
-      changes,
-      tokenId: event.actor?.tokenId ?? null,
+      source: event.actor.source ?? "WEB",
+      targetType: "DATASET",
+      targetId: event.dataset,
+      changes: {},
+      tokenId: event.actor.tokenId ?? null,
+      details: event.details as Prisma.InputJsonObject,
     },
     select: { id: true },
   });
-  return true;
 }
 
 /**

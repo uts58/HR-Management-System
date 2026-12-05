@@ -80,6 +80,8 @@ enum AuditAction {
   DECIDE
   REVOKE
   TOOL_CALL
+  IMPORT
+  EXPORT
 
   @@map("audit_action")
 }
@@ -98,6 +100,7 @@ enum AuditTargetType {
   ACCESS_TOKEN
   ORG_SETTINGS
   MCP_TOOL
+  DATASET
 
   @@map("audit_target_type")
 }
@@ -314,7 +317,8 @@ model AuditLog {
   // Set on entries made through MCP with a personal access token (ADR-0010).
   tokenId     String?         @map("token_id")
   token       AccessToken?    @relation(fields: [tokenId], references: [id], onDelete: Restrict)
-  // TOOL_CALL entries only: { outcome, targetType, targetIds, targetIdsTruncated }.
+  // TOOL_CALL: { outcome, targetType, targetIds, targetIdsTruncated }.
+  // IMPORT/EXPORT on DATASET: a summary of counts, no personal data (ADR-0012).
   details     Json?
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

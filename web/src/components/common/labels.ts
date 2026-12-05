@@ -1,29 +1,12 @@
-import type {
-  EmploymentType,
-  Gender,
-  MaritalStatus,
-  NoticeType,
+import type { NoticeType } from "@/contracts";
+
+// Employee enum labels live in the contract so the CSV import and export
+// (ADR-0012) read and write the same words the UI shows.
+export {
+  EMPLOYMENT_TYPE_LABELS,
+  GENDER_LABELS,
+  MARITAL_STATUS_LABELS,
 } from "@/contracts";
-
-export const GENDER_LABELS: Readonly<Record<Gender, string>> = {
-  MALE: "Male",
-  FEMALE: "Female",
-  NON_BINARY: "Non-binary",
-  PREFER_NOT_TO_SAY: "Prefer not to say",
-};
-
-export const EMPLOYMENT_TYPE_LABELS: Readonly<Record<EmploymentType, string>> =
-  {
-    FULL_TIME: "Full-time",
-    PART_TIME: "Part-time",
-    CONTRACTOR: "Contractor",
-  };
-
-export const MARITAL_STATUS_LABELS: Readonly<Record<MaritalStatus, string>> = {
-  SINGLE: "Single",
-  MARRIED: "Married",
-  DIVORCED: "Divorced",
-};
 
 export const NOTICE_TYPE_LABELS: Readonly<Record<NoticeType, string>> = {
   GENERAL: "General",
