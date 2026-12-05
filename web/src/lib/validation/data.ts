@@ -61,11 +61,15 @@ function enumCell<const T extends readonly [string, ...string[]]>(
   values: T,
   labels: Readonly<Record<T[number], string>>,
   label: string,
+  aliases: Readonly<Record<string, T[number]>> = {},
 ) {
   const lookup = new Map<string, T[number]>();
   for (const code of values as readonly T[number][]) {
     lookup.set(normaliseToken(code), code);
     lookup.set(normaliseToken(labels[code]), code);
+  }
+  for (const [alias, code] of Object.entries(aliases)) {
+    lookup.set(normaliseToken(alias), code);
   }
   const message = `${label} must be one of: ${values
     .map((v) => labels[v as T[number]])
@@ -177,7 +181,10 @@ export function importRowSchema(dateFormat: ImportDateFormat) {
     email: optionalEmail,
     contactNo: optionalContactNo,
     dateOfBirth: dateCell("Date of birth", dateFormat, { past: true }),
-    gender: enumCell(GENDERS, GENDER_LABELS, "Gender"),
+    gender: enumCell(GENDERS, GENDER_LABELS, "Gender", {
+      M: "MALE",
+      F: "FEMALE",
+    }),
     maritalStatus: enumCell(
       MARITAL_STATUSES,
       MARITAL_STATUS_LABELS,

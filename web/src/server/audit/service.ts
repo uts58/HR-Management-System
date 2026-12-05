@@ -4,6 +4,7 @@ import { Role } from "@/contracts/auth";
 import {
   AUDIT_LIST_LIMIT,
   AUDIT_SYSTEM_ACTOR,
+  type AuditAction,
   type AuditChange,
   type AuditEntry,
   type AuditService,
@@ -34,8 +35,34 @@ function numericIds(ids: string[]): number[] {
   return ids.filter((id) => /^\d+$/.test(id)).map(Number);
 }
 
+/** "Employee import: 190 created, 12 updated, 9 skipped" / "Export: all (CSV)". */
+export function datasetLabel(
+  action: AuditAction,
+  targetId: string,
+  details: Prisma.JsonValue,
+): string | null {
+  const d =
+    details && typeof details === "object" && !Array.isArray(details)
+      ? (details as Record<string, unknown>)
+      : {};
+  if (action === "IMPORT") {
+    const n = (k: string) => (typeof d[k] === "number" ? d[k] : 0);
+    return `Employee import: ${n("created")} created, ${n("updated")} updated, ${n("skipped")} skipped`;
+  }
+  if (action === "EXPORT") {
+    const format = typeof d.format === "string" ? d.format.toUpperCase() : "";
+    return `Export: ${targetId}${format ? ` (${format})` : ""}`;
+  }
+  return null;
+}
+
 async function targetLabels(
-  rows: { targetType: AuditTargetType; targetId: string }[],
+  rows: {
+    action: AuditAction;
+    targetType: AuditTargetType;
+    targetId: string;
+    details: Prisma.JsonValue;
+  }[],
 ): Promise<Map<string, string>> {
   const idsOf = (type: AuditTargetType) => [
     ...new Set(
@@ -70,6 +97,21 @@ async function targetLabels(
   return labels;
 }
 
+function labelOf(
+  labels: Map<string, string>,
+  r: {
+    action: AuditAction;
+    targetType: AuditTargetType;
+    targetId: string;
+    details: Prisma.JsonValue;
+  },
+): string | null {
+  if (r.targetType === "DATASET") {
+    return datasetLabel(r.action, r.targetId, r.details);
+  }
+  return labels.get(`${r.targetType}:${r.targetId}`) ?? null;
+}
+
 export const auditService: AuditService = {
   async listAuditEntries(actor, filter) {
     assertRole(actor, Role.HR_ADMIN);
@@ -100,6 +142,7 @@ export const auditService: AuditService = {
         targetType: true,
         targetId: true,
         changes: true,
+        details: true,
         actor: { select: actorSelect },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -121,7 +164,7 @@ export const auditService: AuditService = {
       target: {
         type: r.targetType,
         id: r.targetId,
-        label: labels.get(`${r.targetType}:${r.targetId}`) ?? null,
+        label: labelOf(labels, r),
       },
       changes: toChanges(r.changes),
     }));

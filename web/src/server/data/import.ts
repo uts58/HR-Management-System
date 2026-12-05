@@ -14,7 +14,7 @@ import type {
 } from "@/contracts/data";
 import { IMPORT_FIELDS } from "@/contracts/data";
 import { DEFAULT_EMPLOYMENT_TYPE } from "@/contracts/employee";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { isoDateToUtcDate, toIsoDateOrNull } from "@/lib/dates";
 import type { ParsedImportOptions } from "@/lib/validation/data";
 import type { ImportRowValues } from "@/lib/validation/data";
@@ -148,20 +148,17 @@ interface PlanContext {
   options: ParsedImportOptions;
 }
 
-/** Locks the employee rows a commit could match, so their "before" holds. */
-async function lockCandidates(tx: Tx, rows: readonly CheckedRow[]) {
-  const numbers = rows.flatMap((r) =>
-    r.employeeNumber ? [r.employeeNumber] : [],
-  );
-  const emails = rows.flatMap((r) => (r.email ? [r.email] : []));
-  await tx.$queryRaw`
-    SELECT id FROM employees
-     WHERE employee_number = ANY(${numbers}::text[])
-        OR lower(email) = ANY(${emails}::text[])
-       FOR UPDATE`;
-}
-
-async function loadExisting(client: Tx, rows: readonly CheckedRow[]) {
+/**
+ * The employees the rows could match (by number or email), every name for
+ * the possible-duplicate warning, and the org units. With `lock`, the
+ * candidate rows are locked FOR UPDATE so their "before" holds until commit.
+ * Sequential: one connection per transaction.
+ */
+async function loadExisting(
+  client: Tx,
+  rows: readonly CheckedRow[],
+  lock: boolean,
+) {
   const numbers = rows.flatMap((r) =>
     r.employeeNumber ? [r.employeeNumber] : [],
   );
@@ -169,20 +166,18 @@ async function loadExisting(client: Tx, rows: readonly CheckedRow[]) {
   const ids = await client.$queryRaw<{ id: number }[]>`
     SELECT id FROM employees
      WHERE employee_number = ANY(${numbers}::text[])
-        OR lower(email) = ANY(${emails}::text[])`;
-  const [matches, names, departments, positions] = await Promise.all([
-    client.employee.findMany({
-      where: { id: { in: ids.map((r) => r.id) } },
-      select: existingSelect,
-      orderBy: { id: "asc" },
-    }),
-    client.employee.findMany({
-      select: { firstName: true, middleName: true, lastName: true },
-      orderBy: { id: "asc" },
-    }),
-    client.department.findMany({ select: { id: true, name: true } }),
-    client.position.findMany({ select: { id: true, name: true } }),
-  ]);
+        OR lower(email) = ANY(${emails}::text[])
+     ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+  const matches = await client.employee.findMany({
+    where: { id: { in: ids.map((r) => r.id) } },
+    select: existingSelect,
+    orderBy: { id: "asc" },
+  });
+  const names = await client.employee.findMany({
+    select: { firstName: true, middleName: true, lastName: true },
+    orderBy: { id: "asc" },
+  });
+  const { departments, positions } = await orgIds(client);
   const byNumber = new Map<string, ExistingRow>();
   const byEmail = new Map<string, ExistingRow[]>();
   for (const e of matches) {
@@ -201,8 +196,8 @@ async function loadExisting(client: Tx, rows: readonly CheckedRow[]) {
     byNumber,
     byEmail,
     byName,
-    departments: new Map(departments.map((d) => [orgKey(d.name), d.id])),
-    positions: new Map(positions.map((p) => [orgKey(p.name), p.id])),
+    departments,
+    positions,
   };
 }
 
@@ -278,8 +273,7 @@ export async function buildPlan(
   const { file, options } = ctx;
   const mapping = resolveMapping(file, options.mapping);
   const checked = checkRows(file, mapping, options.dateFormat);
-  if (lock) await lockCandidates(client, checked);
-  const existing = await loadExisting(client, checked);
+  const existing = await loadExisting(client, checked, lock);
   const headerOf = (field: ImportField) => {
     const i = mapping[field];
     return i === undefined ? null : file.header[i] || `Column ${i + 1}`;
@@ -470,10 +464,12 @@ async function createOrgUnits(
 }
 
 async function orgIds(tx: Tx) {
-  const [departments, positions] = await Promise.all([
-    tx.department.findMany({ select: { id: true, name: true } }),
-    tx.position.findMany({ select: { id: true, name: true } }),
-  ]);
+  const departments = await tx.department.findMany({
+    select: { id: true, name: true },
+  });
+  const positions = await tx.position.findMany({
+    select: { id: true, name: true },
+  });
   return {
     departments: new Map(departments.map((d) => [orgKey(d.name), d.id])),
     positions: new Map(positions.map((p) => [orgKey(p.name), p.id])),
