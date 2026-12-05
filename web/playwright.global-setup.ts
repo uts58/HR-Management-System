@@ -19,6 +19,8 @@ const HR_ROUTES = [
   "/notices",
   "/org/departments",
   "/org/positions",
+  "/data",
+  "/employees/import",
   "/profile",
   "/change-password",
   "/forbidden",

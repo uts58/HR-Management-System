@@ -17,6 +17,8 @@ const HR_ONLY_PAGES = [
   "/appraisals/new",
   "/audit",
   "/settings/ai-access",
+  "/data",
+  "/employees/import",
 ];
 
 const OWN_LEAVE_PAGES = ["/leave/apply", "/leave/history"];

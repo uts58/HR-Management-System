@@ -34,6 +34,9 @@ export function ConfirmActionDialog<T>({
   onConfirm,
   onSuccess,
   successMessage,
+  triggerDisabled = false,
+  triggerDescribedBy,
+  onOpenChange,
 }: {
   triggerLabel: string;
   triggerIcon?: ReactNode;
@@ -48,6 +51,10 @@ export function ConfirmActionDialog<T>({
   onConfirm: () => Promise<ActionResult<T>>;
   onSuccess?: (data: T) => void;
   successMessage?: string;
+  /** Disabled but still focusable, so its reason can be read. */
+  triggerDisabled?: boolean;
+  triggerDescribedBy?: string;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +66,7 @@ export function ConfirmActionDialog<T>({
       onOpenChange={(next) => {
         if (pending) return;
         setOpen(next);
+        onOpenChange?.(next);
         if (!next) setError(null);
       }}
     >
@@ -68,6 +76,10 @@ export function ConfirmActionDialog<T>({
             variant={triggerVariant}
             size={triggerSize}
             aria-label={triggerAriaLabel}
+            disabled={triggerDisabled}
+            focusableWhenDisabled={triggerDisabled || undefined}
+            aria-describedby={triggerDescribedBy}
+            className={triggerDisabled ? "opacity-50" : undefined}
           />
         }
       >
@@ -97,6 +109,7 @@ export function ConfirmActionDialog<T>({
                 const result = await onConfirm();
                 if (result.ok) {
                   setOpen(false);
+                  onOpenChange?.(false);
                   setError(null);
                   onSuccess?.(result.data);
                   if (successMessage) toast.success(successMessage);

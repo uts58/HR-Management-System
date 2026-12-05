@@ -8,6 +8,7 @@ const HR_NAV = [
   "Add employee",
   "Departments",
   "Positions",
+  "Import and export",
   "Manage notices",
   "Pending requests",
   "All leave",

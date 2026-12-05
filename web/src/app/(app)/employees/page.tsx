@@ -1,4 +1,4 @@
-import { UserPlusIcon, UsersIcon } from "lucide-react";
+import { UploadIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cn } from "cn";
@@ -56,10 +56,16 @@ export default async function EmployeesPage({
           { label: "Employees" },
         ]}
         actions={
-          <ButtonLink href="/employees/new">
-            <UserPlusIcon aria-hidden="true" />
-            Add employee
-          </ButtonLink>
+          <>
+            <ButtonLink variant="outline" href="/employees/import">
+              <UploadIcon aria-hidden="true" />
+              Import
+            </ButtonLink>
+            <ButtonLink href="/employees/new">
+              <UserPlusIcon aria-hidden="true" />
+              Add employee
+            </ButtonLink>
+          </>
         }
       />
 
@@ -90,11 +96,25 @@ export default async function EmployeesPage({
       {employees.length === 0 ? (
         <EmptyState
           icon={UsersIcon}
-          title="No employees to show"
+          title={
+            status === "TERMINATED"
+              ? "No employees to show"
+              : "No employees yet"
+          }
           description={
             status === "TERMINATED"
               ? "No one has been terminated."
-              : "Add your first employee to get started."
+              : "Add people one at a time, or import a spreadsheet."
+          }
+          action={
+            status === "TERMINATED" ? undefined : (
+              <div className="flex flex-wrap justify-center gap-2">
+                <ButtonLink variant="outline" href="/employees/import">
+                  Import from CSV
+                </ButtonLink>
+                <ButtonLink href="/employees/new">Add employee</ButtonLink>
+              </div>
+            )
           }
         />
       ) : (
