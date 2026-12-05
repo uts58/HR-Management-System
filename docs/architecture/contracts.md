@@ -319,6 +319,29 @@ List and revoke work while MCP is switched off in-app.
 
 ---
 
+## Data import and export
+
+CSV import of employees and full data export (ADR-0012, spec `docs/design/csv-import.md`). Types: `contracts/data.ts`. HR_ADMIN only. Served by route handlers, not server actions, so the 5 MB upload cap applies to these routes alone; the import POSTs answer with `ActionResult<T>` JSON and a matching HTTP status.
+
+| Route | Service (`DataService`) | Input → Output | Errors |
+|---|---|---|---|
+| `POST /api/data/import/analyze` | `analyzeImport(actor, file)` | multipart `file` → `ImportAnalysis` (columns, samples, suggested mapping, delimiter, row count) | `VALIDATION` (`file`), 413 |
+| `POST /api/data/import/dry-run` | `dryRunImport(actor, file, ImportOptions)` | multipart `file`, `options` (JSON) → `ImportReport`; writes nothing | `VALIDATION` (`file`, `mapping`, options), 413 |
+| `POST /api/data/import/commit` | `commitImport(actor, file, CommitImportOptions)` | as dry run plus `expectedFingerprint` → `CommitImportResult` (`committed` or `stale` with a fresh report) | as dry run; `CONFLICT` (errors left without `skipInvalidRows`, or data changed during the commit) |
+| `GET /api/data/export` | `exportData(actor, ExportQuery)` | `format`, `entity`, `includeTerminated` → file (CSV, ZIP or JSON); audit-logged | `VALIDATION` |
+| `GET /api/data/template` | `importTemplate(actor)` | → employees CSV header row | – |
+
+### Business rules
+
+1. Import creates employees, departments and positions only, never login accounts. Required cells: employee number, first name, last name, department, position, hire date.
+2. Commit is one transaction: all of it or none of it. It re-plans under an advisory lock and saves nothing if the plan no longer matches the dry run's fingerprint.
+3. Existing employees (matched by employee number, or by email when they have no number) are skipped by default; `update` writes only non-empty mapped cells and never changes status or terminated employees.
+4. The employee CSV export has the template's columns, so it re-imports into a fresh install as the same records (a terminated employee's termination date becomes the import time).
+5. CSV cells starting with `= + - @`, tab or CR are exported with a leading `'`; import removes it again.
+6. Each commit writes per-employee `CREATE`/`UPDATE` entries plus one `IMPORT` entry; each export writes one `EXPORT` entry. Neither stores row values or leave reasons.
+
+---
+
 ## Dropped
 
 - `Message` model and table: unused, dropped (director decision).
