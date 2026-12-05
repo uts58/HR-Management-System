@@ -1,8 +1,8 @@
 # Design spec: CSV import and full data export (B2)
 
-Status: draft for PM scope review, then frontend feasibility sign-off.
-Roadmap: `pm-roadmap.md` §4.0 B2, §5.2. Assumes B5 fields (hire date,
-employment type, employee number) land first or with this work.
+Status: approved for build (owner decisions of 2026-12-04, §10).
+Roadmap: `pm-roadmap.md` §4.0 B2, §5.2. Backend: ADR-0012, contracts in
+`web/src/contracts/data.ts`.
 
 ## 1. Problem, users, jobs
 
@@ -18,7 +18,8 @@ data" promise.
 | HR admin, leaving or auditing | "Give me everything, in a format another tool can read." | One download with employees, org and leave history. |
 
 Out of reach for this spec: employees (`EMPLOYEE` role) never see import or
-export. Appraisals and notices are not imported (PM to confirm, Q6).
+export. Leave history, appraisals and notices are not imported; appraisals and
+notices are not exported. Import never creates login accounts (§10).
 
 ## 2. Entry points
 
@@ -34,9 +35,9 @@ Five steps, shown as "Step N of 5" text plus a step list. Nothing is written
 to the database until step 5. Every step has Back, and Cancel returns to
 `/data` without changes.
 
-1. **Upload.** Choose what to import (Employees, Leave history) and a file.
-   Download a template. Org rows come from the employee file (Department,
-   Position columns), so there is no separate org import.
+1. **Upload.** Choose a CSV file of employees. Download a template. Org rows
+   come from the employee file (Department, Position columns), so there is no
+   separate org import.
 2. **Map columns.** Auto-match headers to fields by name and common aliases
    (`Surname` → Last name, `Dept` → Department). HR fixes the rest. Required
    fields that are unmapped block Next.
@@ -44,8 +45,8 @@ to the database until step 5. Every step has Back, and Cancel returns to
    as the form and reports counts plus row-level errors. This is the dry run:
    it writes nothing. HR picks how to handle duplicates and unknown org names.
 4. **Confirm.** A summary of what will happen, in a `ConfirmActionDialog`.
-5. **Result.** What was created, updated and skipped, an error report to
-   download, and (if accounts were created) the credentials hand-over.
+5. **Result.** What was created, updated and skipped, and an error report to
+   download. No logins are created; HR issues them per person later.
 
 ### Rules
 
@@ -53,55 +54,62 @@ to the database until step 5. Every step has Back, and Cancel returns to
   HR ticks "Import the valid rows and skip rows with errors". Otherwise Next is
   disabled until the error count is 0. This avoids silent partial imports.
 - **Duplicate detection** (employees): match on employee number first, then
-  email (case-insensitive), then username. Name-only matches are flagged as
-  "possible duplicate" warnings, never auto-merged.
+  email (case-insensitive), but only to an existing employee who has no
+  employee number (the update then sets it). An email that belongs to an
+  employee with a different number is a row error. Name-only matches are
+  flagged as "possible duplicate" warnings, never auto-merged.
 - **Duplicate handling** (one choice for the whole file): `Skip existing`
   (default) or `Update existing` (only mapped, non-empty cells overwrite;
-  blank cells never erase data). There is no delete.
+  blank cells never erase data). Update never changes employment status (a
+  warning says so) and never changes terminated employees. There is no
+  delete.
 - **Unknown department or position:** one choice: `Create them` (default; the
   new names are listed in the review) or `Treat as errors`. Matching is
   case-insensitive and trims spaces, as the DB unique index does.
-- **Usernames:** blank username → generated `first.last`, then `first.last2`
-  etc. An explicit username that is taken or invalid is a row error, never
-  silently renamed.
-- **No email:** allowed on import (the DB field is optional; PM to confirm,
-  Q2). The row shows "No email on file"; any login gets the placeholder address
-  internally, which is never displayed.
-- **Leave history import** keys each row to an employee by employee number or
-  username. Status may be Approved, Rejected or Pending; imported decisions
-  record the importing admin as decider (Q5).
-- **Re-run safety:** the dry run token expires after 30 minutes or if data
-  changes; commit then re-validates and returns to step 3 with a notice.
+- **No logins:** import creates employee records only. Logins are issued
+  later through the existing per-person flow.
+- **No email:** allowed on import. Placeholder addresses are never shown,
+  exported or emailed.
+- **Terminated rows:** a row with Status `Terminated` creates a terminated
+  employee whose termination date is the commit time (the CSV has no
+  termination date column).
+- **Re-run safety:** the dry run returns a fingerprint of its plan. Commit
+  re-plans inside its transaction under a lock; if the plan changed (someone
+  edited the data meanwhile), it saves nothing and returns the fresh report,
+  and the wizard goes back to step 3 with the "Stale dry run" notice. This
+  replaces the earlier 30-minute token: there is no server-side state.
 
 ## 4. Fields
 
-Employee template columns, in order. "Req" follows the current form; Q3 asks
-the PM to relax it for imports.
+Employee template columns, in order. The employee CSV export uses exactly
+these columns, so an export can be re-imported. "Req" is the owner decision
+for imports (§10); optional cells are validated only when filled.
 
 | Column header | Field | Req | Format / allowed values |
 |---|---|---|---|
-| Employee number | `employeeNumber` (B5) | Q3 | Text, unique |
+| Employee number | `employeeNumber` | Yes | Text ≤50, unique |
 | First name | `firstName` | Yes | ≤100 |
 | Middle name | `middleName` | No | ≤100 |
 | Last name | `lastName` | Yes | ≤100 |
-| Email | `email` | Q2 | Valid email, ≤254 |
-| Contact number | `contactNo` | Q3 | 5–20, digits, spaces, `+ - ( )` |
-| Date of birth | `dateOfBirth` | Q3 | `YYYY-MM-DD`, in the past |
-| Gender | `gender` | Q3 | Values from B5 (labels or codes) |
-| Marital status | `maritalStatus` | Q3 | Single, Married, Divorced |
-| Country | `country` | Q3 | Name from the country list |
-| Home town | `homeTown` | Q3 | ≤100 |
-| Department | `department` | Yes | Name |
-| Position | `position` | Yes | Name |
-| Hire date | `hireDate` (B5) | Q3 | `YYYY-MM-DD` |
-| Employment type | `employmentType` (B5) | Q3 | Values from B5 |
-| Username | `username` | No | 3–30, `a-z 0-9 . _` |
+| Email | `email` | No | Valid email, ≤254 |
+| Contact number | `contactNo` | No | 5–20, digits, spaces, `+ - ( )` |
+| Date of birth | `dateOfBirth` | No | Date, in the past |
+| Gender | `gender` | No | Male, Female, Non-binary, Prefer not to say (also M, F) |
+| Marital status | `maritalStatus` | No | Single, Married, Divorced |
+| Country | `country` | No | Name from the country list |
+| Home town | `homeTown` | No | ≤100 |
+| Department | `department` | Yes | Name ≤100 |
+| Position | `position` | Yes | Name ≤100 |
+| Hire date | `hireDate` | Yes | Date |
+| Employment type | `employmentType` | No | Full-time (default), Part-time, Contractor |
 | Status | `employmentStatus` | No | Active (default), Terminated |
 
-Leave template: Employee number or Username, Leave type (Sick, Annual, Casual,
-Maternity, Unpaid), Start date, End date, Reason, Status.
+There is no Username column: import creates no logins. The JSON export
+includes usernames.
 
-Enum cells accept the label or the code, case-insensitive. Dates also accept
+Enum cells accept the label or the code, case and punctuation ignored. A
+leading `'` that the export added in front of `= + - @` (formula guard, W9)
+is removed again on import. Dates also accept
 `DD/MM/YYYY` only if HR picks that in step 2 ("Date format" select), because
 `03/04/2026` is ambiguous.
 
@@ -129,9 +137,7 @@ Import and export > Import
 Import data                                     Step 1 of 5
 (1 Upload)  2 Map  3 Review  4 Confirm  5 Result
 +--------------------------------------------------------------+
-| What are you importing?                                      |
-|  (o) Employees, with their departments and positions         |
-|  ( ) Leave history (import employees first)                  |
+| Employees, with their departments and positions              |
 |                                                              |
 | CSV file                                                     |
 | +----------------------------------------------------------+ |
@@ -188,7 +194,7 @@ Nothing has been saved yet.
 | Show: [Errors (9) v]                      Download error report|
 | Row  Name             Problem                                |
 |  14  Ken Ito          Email: Enter a valid email address     |
-|  27  Mia Diaz         Username "mia.diaz" is already taken   |
+|  27  Mia Diaz         Same employee number as row 12.        |
 |  31  (blank)          First name is required                 |
 |  ...                                                        |
 | Showing 1-9 of 9                     [Previous] [Next]       |
@@ -214,7 +220,6 @@ success line reads "All 214 rows are ready to import."
 |  - add 190 employees                     |
 |  - update 12 existing employees          |
 |  - create 2 departments and 2 positions  |
-|  - create 190 login accounts (Q1)        |
 |  - skip 9 rows with errors               |
 | You can't undo an import.                |
 |            [Cancel] [Import 202 employees]|
@@ -225,9 +230,12 @@ success line reads "All 214 rows are ready to import."
 
 ```
 Importing…                                      Step 5 of 5
-[=============>               ] 96 of 202 rows
+[=============>               ] (indeterminate)
 Keep this page open. This usually takes under a minute.
 ```
+
+The commit is a single request (5,000 rows take a few seconds), so there is
+no row count to report; show an indeterminate progress bar.
 
 ### W6. Step 5, result
 
@@ -239,18 +247,11 @@ Import complete                                 Step 5 of 5
 | Paralegal.                                                   |
 | [Download skipped rows (CSV)]                                |
 +--------------------------------------------------------------+
-| Temporary logins (190)                         (warning panel)|
-| These passwords are shown only once. Download them now and   |
-| hand them over securely. Employees must change them at first |
-| sign-in.                                                     |
-| [Download logins (CSV)]                                      |
-+--------------------------------------------------------------+
 | [View employees] [Import another file]                       |
 ```
 
-The logins section is shown only if Q1 resolves to "create accounts". The
-skipped-rows file is the original rows plus an `Error` column, ready to fix
-and re-import.
+No logins are created, so there is no credentials section. The skipped-rows
+file is the original rows plus an `Error` column, ready to fix and re-import.
 
 ### W7. Partial failure during commit
 
@@ -263,8 +264,7 @@ and re-import.
 +--------------------------------------------------------------+
 ```
 
-The commit is one transaction, so "partial" means nothing saved. If Backend
-must batch, this copy changes to list what was saved (Q4).
+The commit is one transaction, so "partial" means nothing saved.
 
 ### W8. No permission
 
@@ -277,10 +277,10 @@ Non-HR users hitting `/data` or `/employees/import` get the existing
 Import and export
 +------------------------------+  +---------------------------------+
 | Import                       |  | Export                          |
-| Add employees or leave       |  | Download a copy of your data.   |
-| history from a CSV file.     |  | Format  (o) CSV (ZIP)  ( ) JSON |
+| Add employees from a CSV     |  | Download a copy of your data.   |
+| file.                        |  | Format  (o) CSV (ZIP)  ( ) JSON |
 | [Start import]               |  | Include [x] Employees           |
-| Templates: Employees · Leave |  |         [x] Departments, positions|
+| Template: Employees (CSV)    |  |         [x] Departments, positions|
 +------------------------------+  |         [x] Leave history       |
                                   |         [ ] Terminated employees|
                                   | [Download export]               |
@@ -291,8 +291,12 @@ Import and export
 - CSV export is a ZIP with one file per entity, using the import template
   headers so an export can be re-imported. JSON is one file with the same
   entities.
-- Never exported: password hashes, sessions, placeholder `@users.invalid`
-  emails (written as blank). Usernames are included.
+- Never exported: password hashes, sessions, tokens, placeholder
+  `@users.invalid` emails (written as blank). Usernames are in the JSON only.
+- Formula guard: a CSV cell starting with `=`, `+`, `-`, `@`, tab or CR gets a
+  leading `'` so spreadsheets don't run it; import strips it again.
+- Leave export includes the reason (HR only). Each export is audited, without
+  reasons.
 - Dates are ISO (`YYYY-MM-DD`, instants in UTC ISO 8601).
 - Filename: `hr-export-2026-11-26.zip` / `.json`.
 - Button shows "Preparing…" while pending; a toast confirms "Export ready".
@@ -305,7 +309,6 @@ Import and export
 |---|---|
 | Page title | Import data |
 | Step list | Upload · Map columns · Check data · Confirm · Result |
-| Type radio | Employees, with their departments and positions / Leave history (import employees first) |
 | File hint | UTF-8, up to 5 MB and 5,000 rows. |
 | Template link | Download the template (CSV) |
 | Map intro | We matched {n} of {total} columns. Check the rest. |
@@ -332,12 +335,10 @@ Import and export
 | Duplicate headers | Map step | Two columns are called "{name}". Rename one in your file. |
 | Required unmapped | Map step | Required field not mapped: {fields} |
 | Field invalid | Review row | {Field}: {same message as the employee form} |
-| Username taken | Review row | Username "{u}" is already taken. |
-| Username repeated | Review row | Username "{u}" is used on rows {a} and {b}. |
 | Duplicate in file | Review row | Same {employee number/email} as row {n}. |
+| Email of someone else | Review row | Email {e} belongs to {name} (employee number {n}). Check the employee number. |
 | Unknown org (reject) | Review row | Department "{name}" doesn't exist. |
-| Leave: no employee | Review row | No employee with number or username "{v}". |
-| Leave: dates | Review row | End date must be on or after start date. |
+| Status not changed | Review warning | The import doesn't change an existing employee's status. Use the employee page to terminate someone. |
 | Possible duplicate | Review warning | Same name as an existing employee ({name}). Check this isn't the same person. |
 | Stale dry run | Review alert | Data changed since you checked this file. We checked it again. |
 | Commit failed | Result alert | The import stopped at row {n}. No changes were saved. … reference {digest}. |
@@ -360,8 +361,7 @@ Import and export
 | Wrong encoding | Detect UTF-8 BOM and UTF-8; anything else (or replacement chars) → encoding error. Excel "CSV UTF-8" and Google Sheets work. Semicolon delimiters are auto-detected. |
 | Huge file | Client checks size before upload; server enforces row cap. Review table is paginated (25 rows); counts cover the whole file. |
 | Unknown department or position | Per-file choice in W3. New names listed before commit. |
-| Username clash | With existing user or another row → row error, never renamed. Generated usernames get a numeric suffix. |
-| No email | Allowed (Q2); no warning. Placeholder email never shown. |
+| No email | Allowed; no warning. Placeholder email never shown. |
 | Same person twice in the file | Row error on the later row. |
 | Partial failure | All-or-nothing commit (W7). Skipping bad rows is an explicit opt-in in W3. |
 | Two admins importing at once | Stale dry run detection (§3) re-checks before commit. |
@@ -390,8 +390,7 @@ Import and export
    through a polite live region; progress updates at most every 10%.
 8. Confirm uses `ConfirmActionDialog` (focus trap, Escape cancels, focus
    returns to trigger).
-9. Result page focuses its `<h2>`; the credentials section reuses
-   `CredentialsPanel` styling and wording.
+9. Result page focuses its `<h2>`.
 10. All of it works at 375px with no horizontal page scroll (the review table
     may scroll inside its card) and touch targets ≥36px.
 11. Downloads are buttons with explicit file type in the label.
@@ -406,7 +405,7 @@ Import and export
 | W3 | `Card`, `Table`, `RadioGroupField`, `Badge`/`StatusPill`, `Alert`, `Button` | **Checkbox** (no `ui/checkbox` yet; `npx shadcn add checkbox`); **Pagination** (shared with U5 list work); **StatTile** (count tiles, could be `Card` variant) |
 | W4 | `ConfirmActionDialog` | – |
 | W5 | `Card` | **Progress** (`npx shadcn add progress`) |
-| W6 | `Alert`, `Button`, `CredentialsPanel` copy and styling | **BulkCredentialsPanel** (download-only variant of `CredentialsPanel`) |
+| W6 | `Alert`, `Button` | – |
 | W7 | `Alert` (destructive), error digest pattern from `(app)/error.tsx` | – |
 | W8 | `/forbidden`, `ForbiddenState` | – |
 | W9 | `PageHeader`, `Card`, `RadioGroupField`, `LocalTime`, `Button`, toast | Checkbox |
@@ -414,24 +413,23 @@ Import and export
 Mobile card list for W2/W3 should be the same pattern the IA cleanup (U5, U11)
 needs; worth building once.
 
-## 10. Open questions for the PM
+## 10. Decisions (owner, 2026-12-04)
 
-1. **Accounts and credentials.** Does importing an employee also create a login
-   account? If yes, how are 190 temporary passwords handed over: a one-time
-   CSV download (W6, needs a Security decision), per-employee "Issue login"
-   later, or B6 email where real addresses exist? Or no accounts on import at
-   all, with a bulk "Create logins" step afterwards?
-2. **Email.** The form requires email but the DB does not. Can imported
-   employees have no email (frontline staff)?
-3. **Required fields for import.** Today's form requires contact number, date of
-   birth, gender, marital status, country and home town. Most source files lack
-   some of these. Propose: required = first name, last name, department,
-   position, plus employee number and hire date once B5 lands. Agree?
-4. **Commit model.** All-or-nothing plus opt-in "skip bad rows" (this spec), or
-   commit valid rows always? Backend to confirm one transaction fits 5,000 rows.
-5. **Leave import.** In scope for launch? Should imported Approved/Rejected
-   leave record the importing admin as decider, or "Imported"?
-6. **Scope of export.** Include appraisals and notices in the "full" export
-   (this spec says employees, org, leave per B2)? Should B3 audit log record
-   each import and export?
-7. **Limits.** Are 5 MB / 5,000 rows the right caps for the target customers?
+These replace the open questions of the draft.
+
+1. **Accounts.** No login accounts are created on import. Logins come later
+   through the existing per-person flow. No bulk "create logins" step.
+2. **Email.** Optional on import. Placeholder addresses are never shown or
+   emailed.
+3. **Required fields.** First name, last name, department, position, employee
+   number and hire date. Everything else is optional and validated if present.
+4. **Commit model.** All-or-nothing by default; the opt-in "skip rows with
+   errors" imports only the valid rows. Always one database transaction: a
+   failure leaves no partial data. The dry-run fingerprint replaces the
+   30-minute token (§3, ADR-0012).
+5. **Leave import.** Not in scope; removed from this spec.
+6. **Export scope.** Employees, departments, positions and leave, as CSV and
+   JSON. No appraisals or notices. Each import commit and each export is
+   audited; audit entries never contain the leave reason (the HR-only export
+   itself may).
+7. **Limits.** 5 MB and 5,000 rows.

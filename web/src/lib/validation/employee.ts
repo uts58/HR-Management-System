@@ -54,30 +54,44 @@ export const usernameField = z
 const filled = (test: (v: string) => boolean) => (v: string) =>
   v === "" || test(v);
 
-const contactNoField = requiredText("Contact number", CONTACT_NO_MAX)
-  .refine(
-    filled((v) => v.length >= CONTACT_NO_MIN),
-    `Contact number must be at least ${CONTACT_NO_MIN} characters`,
-  )
-  .refine(
-    filled((v) => /^[0-9+\-() ]+$/.test(v)),
-    "Contact number may only contain digits, spaces and the characters + - ( )",
-  )
-  .refine(
-    filled((v) => /[0-9]/.test(v)),
-    "Contact number must contain digits",
-  );
+/** Shared with the CSV import (ADR-0012), where the field is optional. */
+export const CONTACT_NO_RULES: readonly {
+  test: (v: string) => boolean;
+  message: string;
+}[] = [
+  {
+    test: (v) => v.length >= CONTACT_NO_MIN,
+    message: `Contact number must be at least ${CONTACT_NO_MIN} characters`,
+  },
+  {
+    test: (v) => /^[0-9+\-() ]+$/.test(v),
+    message:
+      "Contact number may only contain digits, spaces and the characters + - ( )",
+  },
+  {
+    test: (v) => /[0-9]/.test(v),
+    message: "Contact number must contain digits",
+  },
+];
+
+let contactNoField = requiredText("Contact number", CONTACT_NO_MAX);
+for (const rule of CONTACT_NO_RULES) {
+  contactNoField = contactNoField.refine(filled(rule.test), rule.message);
+}
+
+export const EMAIL_INVALID = "Enter a valid email address";
+export const EMAIL_TOO_LONG = `Email must be at most ${EMAIL_MAX} characters`;
 
 const emailField = z
   .string({ error: "Email is required" })
   .trim()
   .min(1, { error: "Email is required" })
-  .max(EMAIL_MAX, { error: `Email must be at most ${EMAIL_MAX} characters` })
+  .max(EMAIL_MAX, { error: EMAIL_TOO_LONG })
   .toLowerCase()
   // A pipe stops at the first stage's issues, so "" is only "required".
-  .pipe(z.email({ error: "Enter a valid email address" }));
+  .pipe(z.email({ error: EMAIL_INVALID }));
 
-const dateOfBirthField = isoDateField("Date of birth").refine(
+export const dateOfBirthField = isoDateField("Date of birth").refine(
   (v) => !isIsoDate(v) || isBeforeTodayLenient(v),
   { error: DATE_OF_BIRTH_NOT_PAST },
 );

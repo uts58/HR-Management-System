@@ -12,6 +12,8 @@ export const AUDIT_ACTIONS = [
   "DECIDE",
   "REVOKE",
   "TOOL_CALL",
+  "IMPORT",
+  "EXPORT",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -22,6 +24,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<AuditAction, string>> = {
   DECIDE: "Leave decision",
   REVOKE: "Revoke",
   TOOL_CALL: "MCP tool call",
+  IMPORT: "Import",
+  EXPORT: "Export",
 };
 
 export const AUDIT_TARGET_TYPES = [
@@ -31,6 +35,7 @@ export const AUDIT_TARGET_TYPES = [
   "ACCESS_TOKEN",
   "ORG_SETTINGS",
   "MCP_TOOL",
+  "DATASET",
 ] as const;
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
@@ -43,6 +48,7 @@ export const AUDIT_TARGET_TYPE_LABELS: Readonly<
   ACCESS_TOKEN: "Access token",
   ORG_SETTINGS: "Organisation settings",
   MCP_TOOL: "MCP tool",
+  DATASET: "Data import or export",
 };
 
 /** The channel a change came through (ADR-0010). */

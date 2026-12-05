@@ -21,6 +21,12 @@ export const LEAVE_TYPE_LABELS: Readonly<Record<LeaveType, string>> = {
 export const LEAVE_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
 export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
 
+export const LEAVE_STATUS_LABELS: Readonly<Record<LeaveStatus, string>> = {
+  PENDING: "Pending",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+};
+
 export type LeaveDecision = Exclude<LeaveStatus, "PENDING">;
 
 export interface LeaveRequest {
